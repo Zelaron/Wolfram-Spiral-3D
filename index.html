@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Spiral automaton 3D</title>
+<title>Wolfram Spiral 3D</title>
 <meta name="description" content="A 3D spiral cellular automaton: a walker winds outward over nested cubes and writes each voxel once from a random rule. Ray traced live in the browser.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -97,7 +97,7 @@ summary { cursor: pointer; min-height: 44px; padding-top: 11px; }
 <canvas id="view" tabindex="0" role="application" aria-label="A structure of voxels floating over a calm sea. Drag or use the arrow keys to orbit, scroll or use plus and minus to zoom."></canvas>
 
 <div id="ui">
-  <h1>Spiral automaton 3D</h1>
+  <h1>Wolfram Spiral 3D</h1>
   <p id="caption">A walker winds outward over nested cubes and writes each voxel once. What it writes depends only on the six voxels touching it.</p>
   <div id="bar">
     <button id="regen" type="button">Regenerate voxels</button>
@@ -109,7 +109,7 @@ summary { cursor: pointer; min-height: 44px; padding-top: 11px; }
   <section id="panel" aria-labelledby="panel-title" hidden>
     <header><h2 id="panel-title">Settings</h2><button id="close" type="button">Close</button></header>
     <fieldset><legend>Light</legend><div id="lights" class="pick"></div></fieldset>
-    <fieldset><legend>Colours, counting air as one</legend><div class="seg pick" id="colours"></div></fieldset>
+    <fieldset><legend>Colors, counting air as one</legend><div class="seg pick" id="colors"></div></fieldset>
     <fieldset><legend>Side length in voxels</legend><div class="seg pick" id="sides"></div></fieldset>
     <div>
       <label for="code">Rule code</label>
@@ -131,14 +131,14 @@ summary { cursor: pointer; min-height: 44px; padding-top: 11px; }
    1. THE AUTOMATON  (runs in a worker, or on the page if workers fail)
 
    In 2D, a walker spirals outward over a square and writes each cell once,
-   from a random table indexed by the states of the cell's 8 neighbours.
+   from a random table indexed by the states of the cell's 8 neighbors.
 
    In 3D the square rings become cube shells. Shell j is the surface of a
    2j x 2j x 2j cube. The walker spirals out over its top, winds down its
    four sides, spirals in across its bottom, and starts on the next shell.
    Each voxel is written once, from a random table indexed by the states of
-   its 6 face neighbours. With k colours that table has k^6 entries.
-   (All 26 neighbours would need k^26 entries, and give plain static.)
+   its 6 face neighbors. With k colors that table has k^6 entries.
+   (All 26 neighbors would need k^26 entries, and give plain static.)
    ====================================================================== */
 function Automaton() {
 
@@ -251,7 +251,7 @@ function Automaton() {
   }
 
   // Build the volume that gets drawn, one byte per voxel:
-  //   solid:  128 | glowing neighbours << 4 | glows << 3 | state
+  //   solid:  128 | glowing neighbors << 4 | glows << 3 | state
   //   air:    distance to the nearest solid voxel, so that rays can leap over empty space
   function build(N, k, T) {
     const { P, path } = walk(N), PP = P * P, n = path.length, entry = new Uint32Array(n), count = new Uint32Array(T.length);
@@ -306,7 +306,7 @@ function Automaton() {
              so the lighting converges in the world and not on the screen
      sunmap  the structure as seen from the sun (only when something moved)
      shafts  sunlit mist between the camera and the scene
-     shade   colours from the cache, mirror rays for sea and polished faces
+     shade   colors from the cache, mirror rays for sea and polished faces
      taa, bloom, film   smooth, glow, expose
    ====================================================================== */
 const GLSL = {};
@@ -547,7 +547,7 @@ vec4 lightAt(ivec3 c, int f) { // rgb: sun, sky and bounces; a: light from glowi
   if (L.a > 0.) return vec4(L.rgb, texelFetch(uLightGlow, t, 0).r) / L.a;
   vec3 n = vec3(faceNormal(f)); return vec4(mix(uSky[4], uSky[2], .5 + .5 * n.z) * .25 + uSunCol * max(dot(n, uSun), 0.) * .12, 0.);
 }
-vec4 smoothLight(ivec3 c, int f, vec3 p) { // blend with the neighbouring faces in the same plane
+vec4 smoothLight(ivec3 c, int f, vec3 p) { // blend with the neighboring faces in the same plane
   int a = f >> 1; ivec3 n = faceNormal(f), tx = axis((a + 1) % 3), ty = axis((a + 2) % 3);
   vec3 q = p - vec3(c) - .5; float x = dot(q, vec3(tx)), y = dot(q, vec3(ty));
   ivec3 dx = tx * (x < 0. ? -1 : 1), dy = ty * (y < 0. ? -1 : 1); x = min(abs(x), .5); y = min(abs(y), .5);
@@ -605,7 +605,7 @@ void main() {
   } else {
     ivec3 c; int f; unpackFace(g.r, c, f); vec3 p = uCam + d * t, n = vec3(faceNormal(f)); uint v = texelFetch(uVol, c, 0).r;
     col = lit(v, c, smoothLight(c, f, p)) * joints(c, f, p, t * uPix / max(-dot(d, n), .15));
-    if (uGloss > 0.) { // polished faces mirror the sky and their neighbours
+    if (uGloss > 0.) { // polished faces mirror the sky and their neighbors
       vec3 r = reflect(d, n), m; Hit h = trace(p + n * .002, r);
       m = h.t >= 0. ? lit(h.v, h.c, lightAt(h.c, h.f)) : r.z > 0. ? heavens(r, 20.) : env(r);
       col = mix(col, m, fresnel(-dot(d, n), .05) * uGloss * ((v & 1u) == 1u ? 1. : .4));
@@ -692,7 +692,7 @@ const A = Automaton();
 /* ---- Light: sky, sun, sea, stone and glow. Edit these or add your own ----
    sky    horizon by the sun, horizon away from it, middle, zenith    skyK, sunK...  brightness
    rise   how quickly the horizon gives way to the middle and zenith  sunEl, sunR    height in degrees, size
-   stone  colours that a rule's solid states can draw from            fog            distance, mist on the water, mist height
+   stone  colors that a rule's solid states can draw from            fog            distance, mist on the water, mist height
    shaft  sunlight caught by the mist                                 gloss          how polished the stone is            */
 const LIGHTS = {
   dusk:     { sky: ['#ff8a48', '#7a68b4', '#4f4a94', '#101f4a'], skyK: [1.05, .36, .28, .26], rise: [9, 8], deep: '#08283a', deepK: .3, sun: '#ffa468', sunK: 3.4, sunEl: 10, sunR: .022, halo: '#ff7a3c', haloK: 1, stone: ['#e2dace', '#3d4a66', '#b0563c', '#8f9cb0', '#e6b482', '#27324a'], glow: '#ffa62e', glowK: 6, fog: [.10, .06, 9], shaft: 1.2, exp: 1.2, wave: .045, cloud: .5 },
@@ -964,7 +964,7 @@ function stage(b) { // put a finished build on stage and start its walk
   Object.assign(S, { k: b.k, N: b.N, seed: b.seed || 0, custom: b.custom, side: null, cut: NO_CUT, sunOff: 0 });
   load(b); lightUp(b.light, first);
   // Look for the best corner. The first voxel is a cube, so a quarter turn of camera and sun together cannot be seen;
-  // only the rest of the way is travelled, while the sun glides to its new place.
+  // only the rest of the way is traveled, while the sun glides to its new place.
   const goal = b.az - .8, quarter = Math.round((goal - S.az) / (Math.PI / 2)) * Math.PI / 2, off = b.sun ?? (R() < .5 ? -1 : 1) * (.6 + 1.2 * R());
   S.az = first || S.calm ? goal : S.az + quarter; S.taz = goal; S.sunTo = b.az + off; S.phase = 0;
   S.sunBase = first || S.calm ? S.sunTo : S.sunTo + wrap(S.sunBase + quarter - S.sunTo); S.tel = .05; S.tzoom = 1; S.pan = [0, 0]; S.touched = -1e9;
@@ -1001,7 +1001,7 @@ const swatch = m => `background: linear-gradient(${css(m.sky[3], m.skyK[3] * m.e
 const radios = (box, name, list) => { $(box).innerHTML = list.map(([v, html]) => `<label><input type="radio" name="${name}" id="${name}-${v}" value="${v}">${html}</label>`).join(''); };
 const slices = Object.values(LIGHTS).map((m, i, a) => `${css(m.sky[0], m.skyK[0] * m.exp)} ${i / a.length * 100}% ${(i + 1) / a.length * 100}%`);
 radios('lights', 'light', [...Object.entries(LIGHTS).map(([name, m]) => [name, `<i style="${swatch(m)}"></i>${name[0].toUpperCase() + name.slice(1)}`]), ['any', `<i class="any" style="background: linear-gradient(90deg, ${slices})"></i>Surprise me`]]);
-radios('colours', 'colours', [2, 3, 4, 5, 6, 7].map(k => [k, `<span>${k}</span>`]));
+radios('colors', 'colors', [2, 3, 4, 5, 6, 7].map(k => [k, `<span>${k}</span>`]));
 radios('sides', 'side', SIDES.map(n => [n, `<span>${n}</span>`]));
 
 /* ---- Keep the controls in step with the stage ---- */
@@ -1011,8 +1011,8 @@ const digits = () => `${S.k}c${(S.custom || A.table(S.seed, S.k)).join('')}`;
 const ruleCode = () => S.custom ? digits() : `${codeOf()}-${S.light}-${S.N}`;
 
 function describe() {
-  $('caption').textContent = `A walker winds outward over ${S.N / 2} nested cubes and writes each voxel once. A random rule looks at the six voxels touching it and picks a colour, or leaves air. The rarest picks glow.`;
-  check('light', S.wild ? 'any' : S.light); check('colours', S.k); check('side', S.N);
+  $('caption').textContent = `A walker winds outward over ${S.N / 2} nested cubes and writes each voxel once. A random rule looks at the six voxels touching it and picks a color, or leaves air. The rarest picks glow.`;
+  check('light', S.wild ? 'any' : S.light); check('colors', S.k); check('side', S.N);
   if (document.activeElement !== code) code.value = ruleCode();
   if ($('table').open) $('digits').textContent = digits();
   $('slice').value = $('sun').value = 0; paint($('slice'));
@@ -1049,7 +1049,7 @@ $('lights').onchange = e => {
   S.wild = e.target.value === 'any'; const others = Object.keys(LIGHTS).filter(l => l !== S.light);
   lightUp(S.wild ? others[Math.random() * others.length | 0] : e.target.value); code.value = ruleCode();
 };
-$('colours').onchange = e => regenerate({ k: +e.target.value });
+$('colors').onchange = e => regenerate({ k: +e.target.value });
 $('sides').onchange = e => regenerate({ N: +e.target.value, k: S.k, seed: S.seed, custom: S.custom, light: S.light });
 code.oninput = () => code.setCustomValidity('');
 code.onchange = () => {
@@ -1073,7 +1073,7 @@ $('save').onclick = () => {
   view.toBlob(data => {
     if (!data) return say($('save'), 'Could not save');
     const a = document.createElement('a'), url = URL.createObjectURL(data);
-    a.href = url; a.download = `spiral-automaton-${S.custom ? `${S.k}c-custom` : ruleCode()}.png`; a.click();
+    a.href = url; a.download = `wolfram-spiral-3d-${S.custom ? `${S.k}c-custom` : ruleCode()}.png`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2e4); say($('save'), 'Saved');
   }, 'image/png');
 };

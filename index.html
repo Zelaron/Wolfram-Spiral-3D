@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spiral automaton 3D</title>
+<meta name="description" content="A 3D spiral cellular automaton: a walker winds outward over nested cubes and writes each voxel once from a random rule. Ray traced live in the browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Jost:wght@400;500&display=swap' })); // nothing waits for the typeface</script>
+<style>
+:root { color-scheme: dark; --glow: #ffa62e; --deep: #06141d; --line: rgba(255, 255, 255, .34); }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #191919; }
+body { color: #fff; font: 400 16px/1.45 Jost, Futura, "Century Gothic", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+#view.drag { cursor: grabbing; }
+#view:focus-visible { outline: 2px solid var(--glow); outline-offset: -4px; }
+
+#ui { position: fixed; inset: auto 0 0 0; padding: 72px max(24px, 2.4vw) max(20px, 2vw); pointer-events: none; background: linear-gradient(transparent, rgba(0, 0, 0, .34) 45%, rgba(0, 0, 0, .62)); transition: opacity .7s; }
+#ui > * { pointer-events: auto; }
+.idle #ui { opacity: 0; }
+.idle #ui > * { pointer-events: none; }
+.idle #view { cursor: none; }
+h1 { margin: 0; font-size: 28px; font-weight: 500; line-height: 1.1; letter-spacing: -.005em; }
+#caption { margin: 6px 0 14px; max-width: 66ch; text-wrap: pretty; }
+#caption, label, legend, button, select, input, output { text-shadow: 0 0 12px rgba(0, 0, 0, .35); }
+
+#bar { display: grid; grid-template-columns: auto minmax(180px, 2.4fr) minmax(100px, 1fr) minmax(100px, 1fr) auto; gap: 8px clamp(16px, 2vw, 32px); align-items: end; }
+button, select, input[type=text] { font: inherit; color: inherit; min-height: 44px; border: 0; border-radius: 0; }
+button { padding: 0 18px; background: rgba(255, 255, 255, .14); cursor: pointer; }
+button:hover { background: rgba(255, 255, 255, .24); }
+#regen { background: var(--glow); color: #120d06; font-weight: 500; text-shadow: none; }
+#regen:hover { filter: brightness(1.12); }
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.slide { display: grid; grid-template-columns: 1fr auto; line-height: 1.2; font-size: 15px; }
+.slide input { grid-column: 1 / -1; }
+.slide output { font-variant-numeric: tabular-nums; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: none; cursor: pointer; --p: 0%; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(90deg, var(--glow) var(--p), var(--line) var(--p)); }
+input[type=range]::-moz-range-track { height: 2px; background: linear-gradient(90deg, var(--glow) var(--p), var(--line) var(--p)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -7px; background: #fff; border: 0; border-radius: 0; }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; background: #fff; border: 0; border-radius: 0; }
+
+#panel { --ground: color-mix(in srgb, var(--deep) 60%, #05080a); position: absolute; right: max(24px, 2.4vw); bottom: calc(100% - 60px); width: min(440px, 100% - 32px); max-height: calc(100dvh - 200px); overflow-y: auto; padding: 0 22px 22px; background: var(--ground); display: grid; gap: 16px; }
+#panel header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: 0 -22px; padding: 12px 12px 8px 22px; background: var(--ground); }
+h2 { margin: 0; font-size: 20px; font-weight: 500; }
+#panel fieldset { border: 0; margin: 0; padding: 0; }
+#panel legend { padding: 0 0 6px; }
+#lights { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; }
+#lights label { position: relative; display: block; cursor: pointer; font-size: 15px; line-height: 1.3; }
+#lights i { display: block; height: 38px; margin-bottom: 4px; position: relative; }
+#lights i::after { content: ""; position: absolute; left: 50%; bottom: 28%; width: 12px; height: 12px; margin-left: -6px; background: var(--c, #fff); }
+.pick input { position: absolute; opacity: 0; pointer-events: none; }
+#lights input:checked + i { outline: 2px solid #fff; outline-offset: 2px; }
+.pick input:focus-visible + * { outline: 2px solid var(--glow); outline-offset: 2px; }
+.seg { display: flex; }
+.seg label { flex: 1; cursor: pointer; }
+.seg span { display: grid; place-content: center; height: 44px; background: rgba(255, 255, 255, .1); }
+.seg input:disabled + span { opacity: .4; }
+.seg input:checked + span { background: #fff; color: #0a0f12; text-shadow: none; }
+.rule { display: flex; gap: 8px; }
+.rule input { flex: 1; padding: 0 12px; background: rgba(255, 255, 255, .1); }
+.checks { display: flex; flex-wrap: wrap; column-gap: 28px; }
+.check { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; }
+.check input { appearance: none; width: 20px; height: 20px; margin: 0; flex: none; border: 2px solid #fff; border-radius: 0; background: none; cursor: pointer; }
+.check input:checked { background: #fff; box-shadow: inset 0 0 0 3px var(--ground); }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.acts button { flex: 1 1 auto; }
+summary { cursor: pointer; min-height: 44px; padding-top: 11px; }
+#digits { margin: 0; max-height: 150px; overflow-y: auto; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+#msg { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; white-space: pre-wrap; background: #191919; transition: opacity .8s; animation: late .4s .7s backwards; }
+@keyframes late { from { color: transparent; } }
+#msg.gone { opacity: 0; pointer-events: none; }
+
+@media (max-width: 800px) {
+  #bar { grid-template-columns: 1fr 1fr auto; }
+  #bar .walk { grid-column: 1 / -1; grid-row: 1; }
+  #regen { grid-column: 1 / 3; grid-row: 3; }
+  #more { grid-row: 3; grid-column: 3; }
+  #bar .slice { grid-column: 1; } #bar .sun { grid-column: 2 / -1; }
+  #panel { bottom: 16px; max-height: calc(100dvh - 96px); z-index: 2; }
+}
+@media (max-width: 600px) {
+  #ui { padding-inline: 16px; padding-top: 56px; }
+  h1 { font-size: 24px; } #caption { font-size: 15px; line-height: 1.35; margin-bottom: 10px; }
+  #panel { right: 16px; }
+}
+@media (max-height: 620px) { #caption { display: none; } h1 { margin-bottom: 10px; } #panel { bottom: 12px; max-height: calc(100dvh - 24px); z-index: 2; } }
+@media (prefers-reduced-motion: reduce) { #ui, #msg { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" role="application" aria-label="A structure of voxels floating over a calm sea. Drag or use the arrow keys to orbit, scroll or use plus and minus to zoom."></canvas>
+
+<div id="ui">
+  <h1>Spiral automaton 3D</h1>
+  <p id="caption">A walker winds outward over nested cubes and writes each voxel once. What it writes depends only on the six voxels touching it.</p>
+  <div id="bar">
+    <button id="regen" type="button">Regenerate voxels</button>
+    <label class="slide walk">Walk <output id="count" for="walk" aria-live="off"></output><input id="walk" type="range" min="0" max="1000" value="0" aria-label="How far the walk has got"></label>
+    <label class="slide slice">Slice <input id="slice" type="range" min="0" max="100" value="0" aria-label="Slice the structure open"></label>
+    <label class="slide sun">Sun <input id="sun" type="range" min="-180" max="180" value="0" aria-label="Move the sun around the structure"></label>
+    <button id="more" type="button" aria-expanded="false" aria-controls="panel">Settings</button>
+  </div>
+  <section id="panel" aria-labelledby="panel-title" hidden>
+    <header><h2 id="panel-title">Settings</h2><button id="close" type="button">Close</button></header>
+    <fieldset><legend>Light</legend><div id="lights" class="pick"></div></fieldset>
+    <fieldset><legend>Colours, counting air as one</legend><div class="seg pick" id="colours"></div></fieldset>
+    <fieldset><legend>Side length in voxels</legend><div class="seg pick" id="sides"></div></fieldset>
+    <div>
+      <label for="code">Rule code</label>
+      <div class="rule"><input id="code" type="text" spellcheck="false" autocomplete="off"><button id="copy" type="button">Copy</button></div>
+      <details id="table"><summary>Show the whole rule table</summary><p id="digits"></p></details>
+    </div>
+    <div class="checks">
+      <label class="check"><input id="spin" type="checkbox" checked>Orbit slowly</label>
+      <label class="check"><input id="choosy" type="checkbox" checked>Skip dull rules</label>
+    </div>
+    <div class="acts"><button id="replay" type="button">Replay the walk</button><button id="save" type="button">Save image</button><button id="full" type="button">Full screen</button></div>
+  </section>
+</div>
+<div id="msg" role="status">Preparing the light</div>
+
+<script>
+'use strict';
+/* ======================================================================
+   1. THE AUTOMATON  (runs in a worker, or on the page if workers fail)
+
+   In 2D, a walker spirals outward over a square and writes each cell once,
+   from a random table indexed by the states of the cell's 8 neighbours.
+
+   In 3D the square rings become cube shells. Shell j is the surface of a
+   2j x 2j x 2j cube. The walker spirals out over its top, winds down its
+   four sides, spirals in across its bottom, and starts on the next shell.
+   Each voxel is written once, from a random table indexed by the states of
+   its 6 face neighbours. With k colours that table has k^6 entries.
+   (All 26 neighbours would need k^26 entries, and give plain static.)
+   ====================================================================== */
+function Automaton() {
+
+  // Small seeded random generator (mulberry32).
+  const rng = seed => {
+    let a = seed >>> 0;
+    return () => {
+      a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  };
+
+  // The p-th cell of the square ring that covers -r..r-1, counter-clockwise from its corner.
+  function ring(r, p) {
+    const e = 2 * r - 1;
+    p %= 4 * e;
+    const side = p / e | 0, o = p - side * e;
+    return side === 0 ? [-r + o, -r] : side === 1 ? [r - 1, -r + o] : side === 2 ? [r - 1 - o, r - 1] : [-r, r - 1 - o];
+  }
+
+  // The whole walk, as indices into a grid with one cell of padding on every side.
+  const walks = {};
+  function walk(N) {
+    if (walks[N]) return walks[N];
+    const P = N + 2, H = N / 2, path = new Uint32Array(N * N * N);
+    let n = 0;
+    const loop = (r, z) => {
+      for (let p = 1, L = 4 * (2 * r - 1); p <= L; p++) {
+        const [x, y] = ring(r, p);
+        path[n++] = x + H + 1 + P * (y + H + 1 + P * (z + H + 1));
+      }
+    };
+    for (let j = 1; j <= H; j++) {
+      for (let r = 1; r <= j; r++) loop(r, j - 1);      // out over the top
+      for (let z = j - 2; z > -j; z--) loop(j, z);      // down the sides
+      for (let r = j; r >= 1; r--) loop(r, -j);         // in across the bottom
+    }
+    return walks[N] = { P, path };
+  }
+
+  // A random rule. State 0 is air. Each seed also draws how likely an entry is to be solid.
+  function table(seed, k) {
+    const R = rng(Math.imul(seed, 2654435761) ^ k * 7919), density = 0.3 + 0.45 * R(), T = new Uint8Array(k ** 6);
+    for (let i = 0; i < T.length; i++) T[i] = R() < density ? 1 + (R() * (k - 1) | 0) : 0;
+    return T;
+  }
+
+  // Walk once over the whole cube. Optionally note which table entry wrote each voxel.
+  function fill(N, k, T, entry, count) {
+    const { P, path } = walk(N), g = new Uint8Array(P * P * P), PP = P * P;
+    const k2 = k * k, k3 = k2 * k, k4 = k3 * k, k5 = k4 * k;
+    g[path[0]] = 1;
+    for (let i = 1, n = path.length; i < n; i++) {
+      const p = path[i];
+      const q = g[p - PP] + k * g[p - P] + k2 * g[p - 1] + k3 * g[p + 1] + k4 * g[p + P] + k5 * g[p + PP];
+      if (entry) { entry[i] = q; count[q]++; }
+      g[p] = T[q];
+    }
+    return g;
+  }
+
+  // Look at a filled grid from its four sides and from above. Depth is measured to the nearest voxel
+  // in each block of a 12 x 12 raster, so a wall full of tiny holes still counts as a flat wall.
+  function views(g, N) {
+    const P = N + 2, PP = P * P, o = 1 + P + PP, K = 12, step = Math.max(1, Math.round(N / 48)), M = Math.floor(N / step), n = K * K;
+    return [[1, P, PP, N - 1], [-1, P, PP, 0], [P, 1, PP, N - 1], [-P, 1, PP, 0], [PP, 1, P, N - 1]].map(([d, u, v, start]) => {
+      const depth = new Int16Array(M * M), state = new Uint8Array(M * M), block = new Float32Array(n).fill(1);
+      let hit = 0, order = 0, open = 0, sum = 0, squares = 0, steps = 0;
+      for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+        let p = o + x * step * u + y * step * v + start * Math.abs(d), z = 0;
+        while (z < N && !g[p]) { p -= d; z++; }
+        const i = x + M * y, b = (x * K / M | 0) + K * (y * K / M | 0);
+        depth[i] = z; if (z / N < block[b]) block[b] = z / N;
+        if (z < N) { state[i] = g[p]; hit++; }
+      }
+      // How much of it repeats at a short distance, both across and down?
+      const same = (i, s) => state[i] === state[i + s] && state[i] === state[i + 2 * s] && depth[i] + depth[i + 2 * s] === 2 * depth[i + s];
+      const repeats = (i, s) => same(i, s) || same(i, 2 * s) || same(i, 3 * s) || same(i, 4 * s);
+      for (let y = 0; y < M - 8; y++) for (let x = 0; x < M - 8; x++) { const i = x + M * y; if (state[i] && repeats(i, 1) && repeats(i, M)) order++; }
+      for (let i = 0; i < n; i++) {
+        const z = block[i]; sum += z; squares += z * z; if (z > 0.08) open++;
+        if (i % K) steps += Math.min(0.5, Math.abs(z - block[i - 1])); if (i >= K) steps += Math.min(0.5, Math.abs(z - block[i - K]));
+      }
+      return { hit: hit / (M * M), order: order / (M - 8) ** 2, open: open / n, relief: Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2)), steps: steps / n };
+    });
+  }
+
+  // The most interesting corner to look at: deep, stepped forms, with a surface between plain and noisy.
+  const hump = (x, a, b, c, d) => x <= a || x >= d ? 0 : x < b ? (x - a) / (b - a) : x > c ? (d - x) / (d - c) : 1;
+  function corner(V) {
+    let score = -1, az = 0;
+    for (const [i, x] of [[0, 1], [1, -1]]) for (const [j, y] of [[2, 1], [3, -1]]) {
+      const a = V[i], b = V[j], top = V[4], mean = key => (a[key] + b[key]) / 2;
+      const q = hump(0.8 * mean('open') + 0.2 * top.open, 0.04, 0.4, 0.85, 1.1) * (0.1 + Math.min(1, (mean('relief') + 0.3 * top.relief) / 0.33))
+        * (0.25 + Math.min(1, mean('steps') / 0.16)) * (0.25 + hump(mean('order'), 0.02, 0.22, 0.7, 1.1)) * hump(Math.min(a.hit, b.hit), 0.15, 0.5, 2, 3);
+      if (q > score) { score = q; az = Math.atan2(y * (1 + b.relief), x * (1 + a.relief)); }
+    }
+    return { score, az };
+  }
+
+  // Try random rules and keep the best. The first round only grows a 48^3 core, the final round the full size.
+  function pick(k, seed, tries, N) {
+    const R = rng(seed), draw = () => R() * 4294967296 >>> 0; if (tries < 2) return draw();
+    const judge = (s, size) => corner(views(fill(size, k, table(s, k)), size)).score;
+    const list = Array.from({ length: tries }, () => { const s = draw(); return { s, q: judge(s, 48) }; }).sort((a, b) => b.q - a.q).slice(0, 6);
+    if (N > 48) for (const c of list) c.q = judge(c.s, N);
+    return list.reduce((a, b) => b.q > a.q ? b : a).s;
+  }
+
+  // Build the volume that gets drawn, one byte per voxel:
+  //   solid:  128 | glowing neighbours << 4 | glows << 3 | state
+  //   air:    distance to the nearest solid voxel, so that rays can leap over empty space
+  function build(N, k, T) {
+    const { P, path } = walk(N), PP = P * P, n = path.length, entry = new Uint32Array(n), count = new Uint32Array(T.length);
+    const g = fill(N, k, T, entry, count);
+
+    // The rarest table entries glow. Take them in order of use until they cover 1.5% of the solid voxels.
+    let solid = 1, sum = 0, rare = 0;
+    const used = []; count.forEach((c, i) => { if (c && T[i]) { used.push(i); solid += c; } });
+    used.sort((a, b) => count[a] - count[b]);
+    const hot = new Uint8Array(T.length);
+    for (const i of used) { if (sum + count[i] > solid * 0.015) break; sum += count[i]; hot[i] = 1; rare++; }
+
+    const D = new Uint8Array(P * P * P).fill(126), sides = [-1, 1, -P, P, -PP, PP], min = Math.min;
+    for (let i = 0; i < n; i++) { const p = path[i], s = g[p]; if (s) { D[p] = 0; g[p] = 128 | s | (i === 0 || hot[entry[i]] ? 8 : 0); } }
+    for (let i = 0; i < n; i++) { const p = path[i]; if (g[p] & 8) { let c = 0; for (const d of sides) if ((g[p + d] & 136) === 136) c++; g[p] |= c << 4; } }
+
+    // Chebyshev distance transform in two sweeps.
+    for (let s = 1; s >= -1; s -= 2) for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
+      const z = s > 0 ? a + 1 : N - a, y = s > 0 ? b + 1 : N - b;
+      for (let c = 0, p = (s > 0 ? 1 : N) + P * (y + P * z); c < N; c++, p += s) {
+        const d = D[p]; if (!d) continue;
+        const u = p - s * P, w = p - s * PP, v = w - P, x = w + P;
+        D[p] = min(d - 1, D[p - s], D[u], D[u - 1], D[u + 1], D[w], D[w - 1], D[w + 1], D[v], D[v - 1], D[v + 1], D[x], D[x - 1], D[x + 1]) + 1;
+      }
+    }
+
+    const vol = new Uint8Array(N * N * N), lo = [N, N, N], hi = [0, 0, 0];
+    for (let z = 0, o = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0, p = 1 + P * (y + 1 + P * (z + 1)); x < N; x++, p++, o++) {
+      if (!g[p]) { vol[o] = min(D[p], 120); continue; }
+      vol[o] = g[p];
+      if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z;
+      if (x >= hi[0]) hi[0] = x + 1; if (y >= hi[1]) hi[1] = y + 1; if (z >= hi[2]) hi[2] = z + 1;
+    }
+
+
+    return { N, k, vol, lo, hi, az: corner(views(g, N)).az, solid, rare, used: count.reduce((a, c) => a + (c > 0), 0) };
+  }
+
+  return { rng, walk, table, fill, views, corner, pick, build };
+}
+</script>
+
+<script>
+'use strict';
+/* ======================================================================
+   2. SHADERS  (WebGL 2, no libraries)
+
+   Every frame:
+     gbuf    one ray per pixel finds the voxel face it sees
+     light   a quarter of the pixels sample the light reaching that face
+     splat   those samples are scattered into a cache, one texel per face,
+             so the lighting converges in the world and not on the screen
+     sunmap  the structure as seen from the sun (only when something moved)
+     shafts  sunlit mist between the camera and the scene
+     shade   colours from the cache, mirror rays for sea and polished faces
+     taa, bloom, film   smooth, glow, expose
+   ====================================================================== */
+const GLSL = {};
+
+GLSL.quad = `#version 300 es
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }`;
+
+GLSL.common = `#version 300 es
+precision highp float; precision highp int;
+precision highp sampler2D; precision highp usampler2D; precision highp usampler3D;
+#define PI 3.14159265
+#define SKY 0xffffffffu
+#define SEA 0xfffffffeu
+
+uniform usampler3D uVol;                // the voxels
+uniform sampler2D uLight, uLightGlow;   // light cache: rgb = sun, sky and bounces, a = weight; and light from glowing voxels
+uniform ivec4 uGrid;                    // N, N/2, shell being written, 1 while it is unfinished
+uniform int uStep, uAtlasW, uFrame, uSteps;
+uniform ivec3 uLo, uHi, uCutLo, uCutHi; // bounds of the structure, and the box sliced away
+uniform vec2 uRes, uTan, uShift, uJit;
+uniform vec3 uCam, uRight, uUp, uFwd;
+uniform float uSeaZ, uTime, uWave, uFar, uFill;
+uniform vec3 uSun, uSunCol, uSunX, uSunY; uniform float uSunR, uMapR;
+uniform vec3 uSky[5], uHalo; uniform vec2 uRise; // horizon by the sun, horizon away from it, middle, zenith, deep water
+uniform vec3 uAlb[8], uCore[8], uGlow, uHot, uFog; // stone per state, at the surface and at the core
+uniform vec4 uHeat;                     // shells written, 1 / trail length, strength, pulse phase
+
+uint seed;
+float rnd() {
+  uint s = seed; seed = seed * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return float(((w >> 22u) ^ w) >> 8u) / 16777216.;
+}
+uint hash3(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v.x ^ v.y ^ v.z;
+}
+float hashf(ivec3 c) { return float(hash3(uvec3(c)) >> 8u) / 16777216.; }
+
+vec3 rayDir(vec2 px) {
+  vec2 q = px / uRes * 2. - 1. + uShift;
+  return normalize(uFwd + uRight * (q.x * uTan.x) + uUp * (q.y * uTan.y));
+}
+
+/* ---- The walk, solved backwards: when was this voxel written? ---- */
+int shellOf(ivec3 c) { ivec3 q = c - uGrid.y, h = max(q + 1, -q); return max(h.x, max(h.y, h.z)); }
+int orderInShell(ivec3 c, int j) {
+  ivec3 q = c - uGrid.y; ivec2 h = max(q.xy + 1, -q.xy);
+  int r = max(h.x, h.y), e = 2 * r - 1, p;
+  if (q.y == -r && q.x < r - 1) p = q.x + r;
+  else if (q.x == r - 1 && q.y < r - 1) p = e + q.y + r;
+  else if (q.y == r - 1 && q.x > -r) p = 2 * e + r - 1 - q.x;
+  else p = 3 * e + r - 1 - q.y;
+  p = p == 0 ? 4 * e - 1 : p - 1;
+  if (q.z == j - 1) return 4 * (r - 1) * (r - 1) + p;                                   // top
+  if (q.z == -j) return 8 * j * j - 4 * r * r + 8 * (2 * j - 1) * (j - 1) + p;          // bottom
+  return 4 * j * j + (j - 2 - q.z) * 4 * (2 * j - 1) + p;                               // sides
+}
+bool written(ivec3 c) {
+  if (uGrid.w == 0) return true;
+  int j = shellOf(c);
+  return j < uGrid.z || (j == uGrid.z && 8 * (j - 1) * (j - 1) * (j - 1) + orderInShell(c, j) < uStep);
+}
+float shellAt(ivec3 c) { int j = shellOf(c); return float(j - 1) + float(orderInShell(c, j)) / float(24 * j * (j - 1) + 8); }
+
+/* ---- Rays through voxels. Air stores its distance to the nearest solid, so empty space is skipped in leaps ---- */
+struct Hit { float t; ivec3 c; int f; uint v; };   // distance (< 0: miss), voxel, face 0..5, voxel byte
+
+bool sliced(ivec3 c) { return all(greaterThanEqual(c, uCutLo)) && all(lessThan(c, uCutHi)); }
+bool solid(ivec3 c) {
+  if (any(lessThan(c, uLo)) || any(greaterThanEqual(c, uHi))) return false;
+  return texelFetch(uVol, c, 0).r >= 128u && !sliced(c) && written(c);
+}
+Hit trace(vec3 o, vec3 d) {
+  Hit h = Hit(-1., ivec3(0), 0, 0u);
+  d += vec3(lessThan(abs(d), vec3(1e-6))) * 2e-6;
+  vec3 inv = 1. / d; ivec3 fwd = ivec3(greaterThan(d, vec3(0)));
+  vec3 ta = (vec3(uLo) - o) * inv, tb = (vec3(uHi) - o) * inv, tn = min(ta, tb), tf = max(ta, tb);
+  float t = max(max(tn.x, tn.y), max(tn.z, 0.)), end = min(tf.x, min(tf.y, tf.z));
+  if (t >= end) return h;
+  bvec3 m = equal(tn, vec3(t));
+  ivec3 c = clamp(ivec3(floor(o + d * t)), uLo, uHi - 1);
+  for (int i = 0; i < uSteps; i++) {
+    uint v = texelFetch(uVol, c, 0).r;
+    ivec3 a = c, b = c + 1;                                           // the box to cross next
+    if (sliced(c)) { a = uCutLo; b = uCutHi; }
+    else if (v < 128u) { int s = int(v) - 1; a = c - s; b = c + s + 1; }
+    else if (written(c)) { h.t = t; h.c = c; h.v = v; h.f = m.x ? 1 - fwd.x : m.y ? 3 - fwd.y : 5 - fwd.z; return h; }
+    vec3 tt = (vec3(a + (b - a) * fwd) - o) * inv;
+    t = min(tt.x, min(tt.y, tt.z));
+    if (t >= end) return h;
+    m = equal(tt, vec3(t));
+    ivec3 n = clamp(ivec3(floor(o + d * t)), a, b - 1);
+    c = n + (a - 1 + fwd * (b - a + 1) - n) * ivec3(m);
+  }
+  return h;
+}
+
+/* ---- Voxel faces and their place in the light cache ---- */
+ivec3 axis(int a) { return ivec3(a == 0, a == 1, a == 2); }
+ivec3 faceNormal(int f) { return axis(f >> 1) * ((f & 1) * 2 - 1); }
+int faceId(ivec3 c, int f) { return (c.x + uGrid.x * (c.y + uGrid.x * c.z)) * 6 + f; }
+ivec2 faceTexel(int id) { return ivec2(id % uAtlasW, id / uAtlasW); }
+void unpackFace(uint g, out ivec3 c, out int f) { int a = int(g); f = a % 6; a /= 6; c = ivec3(a % uGrid.x, (a / uGrid.x) % uGrid.x, a / (uGrid.x * uGrid.x)); }
+
+/* ---- Sky and sea ---- */
+float fresnel(float c, float f0) { return f0 + (1. - f0) * pow(1. - clamp(c, 0., 1.), 5.); }
+vec3 sky(vec3 d) {
+  float h = max(d.z, 0.), s = max(dot(d, uSun), 0.), az = dot(d.xy, uSun.xy) / max(length(d.xy) * length(uSun.xy), 1e-4);
+  vec3 c = mix(uSky[1], uSky[0], smoothstep(-.4, 1., az));
+  c = mix(c, uSky[2], 1. - exp(-h * uRise.x)); c = mix(c, uSky[3], 1. - exp(-h * h * uRise.y));
+  return c + uHalo * (.12 * pow(s, 3.) * exp(-h * 4.) + .25 * pow(s, 20.) + .8 * pow(s, 250.));
+}
+vec3 env(vec3 d) { return d.z >= 0. ? sky(d) : mix(uSky[4], sky(vec3(d.xy, -d.z)), fresnel(-d.z, .02)); }
+
+vec3 noised(vec2 p) { // value noise: height and gradient
+  ivec2 i = ivec2(floor(p)); vec2 f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.), du = 30. * f * f * (f * (f - 2.) + 1.);
+  float a = hashf(ivec3(i, 7)), b = hashf(ivec3(i + ivec2(1, 0), 7)), c = hashf(ivec3(i + ivec2(0, 1), 7)), d = hashf(ivec3(i + ivec2(1, 1), 7));
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y, du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx));
+}
+vec3 seaNormal(vec2 p, float dist) {
+  vec2 g = vec2(0), st = vec2(1., 1.6); float a = 1., k = 8. / float(uGrid.x); mat2 R = mat2(.8, .6, -.6, .8), A = mat2(1.);
+  for (int i = 0; i < 5; i++) {
+    g += noised(A * p * k * st + uTime * vec2(.35, .22) * (1. + float(i) * .4)).yz * st * A * a;
+    a *= .74; k *= 2.13; A = R * A;
+  }
+  return normalize(vec3(-g * uWave / (1. + dist * .9 / float(uGrid.x)), 1.));
+}
+
+/* ---- What a voxel looks like and what it gives off ---- */
+float ring(ivec3 c) { return hashf(ivec3(shellOf(c) / 2, 5, 11)); }
+vec3 albedo(uint v, ivec3 c) { // the stone changes with age, in uneven rings like a tree's
+  float t = float(shellOf(c)) / float(uGrid.y) + .55 * (ring(c) - .5);
+  return mix(uCore[v & 7u], uAlb[v & 7u], smoothstep(.12, .75, t)) * (.92 + .16 * hashf(c));
+}
+float shine(uint v) { return (v & 8u) == 0u ? 0. : 1.6 / (1. + .55 * float((v >> 4u) & 7u)); } // a lone voxel shines harder than one in a glowing wall
+float pulse(ivec3 c) { // light runs outward along the walk
+  if (uHeat.w < 0.) return 1.;
+  float w = fract(uHeat.w - shellAt(c) / float(uGrid.y) * 1.6);
+  return .62 + 2.1 * exp(-5. * w) * (1. - exp(-40. * w));
+}
+vec3 heat(ivec3 c) { return uHeat.z <= 0. ? vec3(0) : uHot * (uHeat.z * exp((shellAt(c) - uHeat.x) * uHeat.y)); } // voxels glow when freshly written
+`;
+
+GLSL.gbuf = GLSL.common + `
+layout(location = 0) out uvec2 o;
+void main() {
+  vec3 d = rayDir(gl_FragCoord.xy + uJit); Hit h = trace(uCam, d);
+  float w = d.z < 0. ? (uSeaZ - uCam.z) / d.z : -1.;
+  if (h.t >= 0. && (w < 0. || h.t < w)) o = uvec2(uint(faceId(h.c, h.f)), floatBitsToUint(h.t));
+  else if (w > 0.) o = uvec2(SEA, floatBitsToUint(w));
+  else o = uvec2(SKY, 0u);
+}`;
+
+GLSL.light = GLSL.common + `
+uniform usampler2D uGbuf; uniform ivec2 uPick; uniform float uCap;
+layout(location = 0) out vec4 oLight; layout(location = 1) out uint oFace;
+void main() {
+  oLight = vec4(0); oFace = 0u;
+  ivec2 lp = ivec2(gl_FragCoord.xy), fp = min(lp * 2 + uPick, ivec2(uRes) - 1);
+  uvec2 g = texelFetch(uGbuf, fp, 0).rg; if (g.r == SKY) return;
+  seed = hash3(uvec3(lp, uFrame)); ivec3 c; int f;
+  if (g.r == SEA) { // light the faces that the sea mirrors, too
+    vec3 d = rayDir(vec2(fp) + .5 + uJit); float t = uintBitsToFloat(g.g);
+    vec3 p = uCam + d * t, r = reflect(d, seaNormal(p.xy, t)); r.z = abs(r.z);
+    Hit h = trace(p, r); if (h.t < 0.) return; c = h.c; f = h.f;
+  } else unpackFace(g.r, c, f);
+  int id = faceId(c, f); if (texelFetch(uLight, faceTexel(id), 0).a > uCap) return; // this face has converged
+
+  int a = f >> 1; vec3 n = vec3(faceNormal(f)), tx = vec3(axis((a + 1) % 3)), ty = vec3(axis((a + 2) % 3));
+  vec3 p = vec3(c) + .5 + n * .502 + (tx * (rnd() - .5) + ty * (rnd() - .5)) * .99, sum = vec3(0); float glow = 0.;
+
+  // one ray to a random point on the sun
+  float u = rnd() * 2. * PI, q = sqrt(rnd()) * uSunR; vec3 l = normalize(uSun + (uSunX * cos(u) + uSunY * sin(u)) * q);
+  float nl = dot(n, l); if (nl > 0. && l.z > 0. && trace(p, l).t < 0.) sum += uSunCol * nl;
+
+  // one ray over the hemisphere: sky, glow, or light the cache already holds for another face
+  float r1 = rnd() * 2. * PI, r2 = rnd(); vec3 w = normalize((tx * cos(r1) + ty * sin(r1)) * sqrt(r2) + n * sqrt(1. - r2));
+  Hit h = trace(p, w);
+  if (h.t < 0.) sum += min(env(w), vec3(6)) * uFill;
+  else {
+    ivec2 t = faceTexel(faceId(h.c, h.f)); vec4 L = texelFetch(uLight, t, 0); vec3 al = albedo(h.v, h.c);
+    if (L.a > 0.) { sum += al * L.rgb / L.a; glow += dot(al, vec3(.333)) * texelFetch(uLightGlow, t, 0).r / L.a; }
+    else sum += al * uSky[2] * .06;
+    glow += shine(h.v); sum += heat(h.c);
+  }
+  oLight = vec4(sum, glow); oFace = uint(id) + 1u;
+}`;
+
+GLSL.splatV = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp usampler2D;
+uniform sampler2D uSample; uniform usampler2D uFace; uniform int uAtlasW, uCols; uniform vec2 uAtlas;
+flat out vec4 v;
+void main() {
+  ivec2 p = ivec2(gl_VertexID % uCols, gl_VertexID / uCols); uint id = texelFetch(uFace, p, 0).r;
+  gl_PointSize = 1.; v = vec4(0);
+  if (id == 0u) { gl_Position = vec4(2, 2, 2, 1); return; }
+  int i = int(id - 1u); v = texelFetch(uSample, p, 0);
+  gl_Position = vec4((vec2(i % uAtlasW, i / uAtlasW) + .5) / uAtlas * 2. - 1., 0., 1.);
+}`;
+GLSL.splatF = `#version 300 es
+precision highp float;
+flat in vec4 v; uniform float uWeight;
+layout(location = 0) out vec4 light; layout(location = 1) out vec4 glow;
+void main() { light = vec4(v.rgb, 1.) * uWeight; glow = vec4(v.a, 0., 0., 1.) * uWeight; }`;
+
+GLSL.sunmap = GLSL.common + `
+uniform float uMapN; out float o;
+void main() {
+  vec2 q = gl_FragCoord.xy / uMapN * 2. - 1.;
+  Hit h = trace(vec3(uGrid.y) + (uSunX * q.x + uSunY * q.y + uSun * 1.2) * uMapR, -uSun); o = h.t < 0. ? 1e4 : h.t;
+}`;
+
+GLSL.shafts = GLSL.common + `
+uniform usampler2D uGbuf; uniform sampler2D uSunMap; uniform ivec2 uPick; out vec2 o;
+void main() {
+  ivec2 fp = min(ivec2(gl_FragCoord.xy) * 2 + uPick, ivec2(uRes) - 1); uvec2 g = texelFetch(uGbuf, fp, 0).rg;
+  float N = float(uGrid.x), t = g.r == SKY ? 1e4 : uintBitsToFloat(g.g), a = max(uFar - 1.6 * N, 0.), b = min(t, uFar + 2.4 * N), s = 0.;
+  o = vec2(0, t); if (b <= a) return;
+  vec3 d = rayDir(vec2(fp) + .5 + uJit); float dt = (b - a) / 36.;
+  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(uFrame % 64) * 5.588238, vec2(.06711056, .00583715))));
+  for (int i = 0; i < 36; i++) {
+    vec3 p = uCam + d * (a + (float(i) + j) * dt), q = p - vec3(uGrid.y); vec2 m = vec2(dot(q, uSunX), dot(q, uSunY)) / uMapR;
+    bool lit = any(greaterThan(abs(m), vec2(1))) || 1.2 * uMapR - dot(q, uSun) < textureLod(uSunMap, m * .5 + .5, 0.).r + .5;
+    if (lit) s += .12 + exp(-max(p.z - uSeaZ, 0.) * 3.2 / N);
+  }
+  o.x = s * dt / N;
+}`;
+
+GLSL.shade = GLSL.common + `
+uniform usampler2D uGbuf; uniform sampler2D uShafts; uniform ivec2 uPick;
+uniform float uPix, uStars, uShaft, uGloss, uDisc, uCloud; layout(location = 0) out vec4 o;
+
+vec4 lightAt(ivec3 c, int f) { // rgb: sun, sky and bounces; a: light from glowing voxels
+  ivec2 t = faceTexel(faceId(c, f)); vec4 L = texelFetch(uLight, t, 0);
+  if (L.a > 0.) return vec4(L.rgb, texelFetch(uLightGlow, t, 0).r) / L.a;
+  vec3 n = vec3(faceNormal(f)); return vec4(mix(uSky[4], uSky[2], .5 + .5 * n.z) * .25 + uSunCol * max(dot(n, uSun), 0.) * .12, 0.);
+}
+vec4 smoothLight(ivec3 c, int f, vec3 p) { // blend with the neighbouring faces in the same plane
+  int a = f >> 1; ivec3 n = faceNormal(f), tx = axis((a + 1) % 3), ty = axis((a + 2) % 3);
+  vec3 q = p - vec3(c) - .5; float x = dot(q, vec3(tx)), y = dot(q, vec3(ty));
+  ivec3 dx = tx * (x < 0. ? -1 : 1), dy = ty * (y < 0. ? -1 : 1); x = min(abs(x), .5); y = min(abs(y), .5);
+  float w = (1. - x) * (1. - y), k; vec4 s = lightAt(c, f) * w;
+  if (solid(c + dx) && !solid(c + dx + n)) { k = x * (1. - y); s += lightAt(c + dx, f) * k; w += k; }
+  if (solid(c + dy) && !solid(c + dy + n)) { k = y * (1. - x); s += lightAt(c + dy, f) * k; w += k; }
+  if (solid(c + dx + dy) && !solid(c + dx + dy + n)) { k = x * y; s += lightAt(c + dx + dy, f) * k; w += k; }
+  return s / w;
+}
+vec3 lit(uint v, ivec3 c, vec4 L) { float g = pulse(c); return albedo(v, c) * (L.rgb + uGlow * (L.a * g)) + uGlow * (g * shine(v) * (.5 + ring(c))) + heat(c); }
+
+float joints(ivec3 c, int f, vec3 p, float px) { // dark lines between voxels, gone before they get thinner than a pixel
+  int a = f >> 1; vec3 q = p - vec3(c); vec2 e = a == 0 ? q.yz : a == 1 ? q.zx : q.xy; e = min(e, 1. - e);
+  return mix(1., smoothstep(0., .035 + px * .6, min(e.x, e.y)), .42 * smoothstep(.34, .08, px));
+}
+vec3 haze(vec3 col, vec3 d, float t) { // distance haze, plus mist lying on the water
+  float k = pow(max(t / uFar - .7, 0.) * uFog.x, 1.25), b = uFog.z / float(uGrid.x), y = max(d.z * b * t, -30.);
+  k += uFog.y * t / uFar * exp(-max(uCam.z - uSeaZ, 0.) * b) * (abs(y) < 1e-3 ? 1. : (1. - exp(-y)) / y);
+  return mix(sky(normalize(vec3(d.xy, max(d.z, 0.) * .3))), col, exp(-k));
+}
+float shaftAt(ivec2 fp, float t) { // depth-aware upsample
+  vec2 h = vec2(fp - uPick) * .5; ivec2 i = ivec2(floor(h)), m = textureSize(uShafts, 0) - 1; vec2 f = h - vec2(i); float s = 0., w = 0.;
+  for (int k = 0; k < 4; k++) {
+    vec2 q = vec2(k & 1, k >> 1), v = texelFetch(uShafts, clamp(i + ivec2(q), ivec2(0), m), 0).rg;
+    float e = (mix(1. - f.x, f.x, q.x) * mix(1. - f.y, f.y, q.y) + 1e-3) / (.02 + min(abs(v.g - t) / uFar, 4.));
+    s += v.r * e; w += e;
+  }
+  return s / w;
+}
+vec3 disc(vec3 d) { return uSunCol * (uDisc * smoothstep(cos(uSunR * 1.12), cos(uSunR * .9), dot(d, uSun)) * smoothstep(-.002, .01, d.z)); }
+vec3 stars(vec3 d) {
+  if (uStars <= 0. || d.z < 0.) return vec3(0);
+  vec3 q = d * 190.; ivec3 i = ivec3(floor(q)); float h = hashf(i); if (h > .018) return vec3(0);
+  float r = length(q - vec3(i) - vec3(hashf(i + 71), hashf(i + 133), hashf(i + 197)) * .6 - .2);
+  return mix(vec3(.7, .8, 1.), vec3(1., .85, .7), hashf(i + 9)) * (uStars * (.15 + 2.2 * pow(h / .018, 6.)) * smoothstep(.16, 0., r) * smoothstep(.02, .3, d.z));
+}
+vec3 heavens(vec3 d, float cap) { // sky, stars and sun, with thin clouds drifting in front
+  vec3 c = sky(d) + stars(d) + min(disc(d), vec3(cap)); if (uCloud <= 0. || d.z <= .004) return c;
+  vec2 p = mat2(.9, .44, -.44, .9) * d.xy / (d.z + .1) * vec2(.55, 1.5) + uTime * vec2(.012, .004); float n = 0., a = .5;
+  for (int i = 0; i < 5; i++) { n += a * noised(p).x; p = mat2(1.7, 1.1, -1.1, 1.7) * p + 5.3; a *= .52; }
+  float s = max(dot(d, uSun), 0.), k = smoothstep(.62 - .3 * uCloud, .8 - .1 * uCloud, n) * smoothstep(.0, .16, d.z) * min(uCloud * 1.6, 1.);
+  vec3 lit = mix(uSky[2], uSky[1], .55) * (1.5 - .9 * n) + uSunCol * (.05 + .1 * pow(s, 2.) + .4 * pow(s, 12.)) * (1.3 - n);
+  return mix(c, lit, k * .85);
+}
+
+void main() {
+  ivec2 fp = ivec2(gl_FragCoord.xy); uvec2 g = texelFetch(uGbuf, fp, 0).rg;
+  vec3 d = rayDir(gl_FragCoord.xy + uJit), col; float t = g.r == SKY ? 1e4 : uintBitsToFloat(g.g), depth = t;
+  if (g.r == SKY) { col = heavens(d, 400.); depth = 6e4; }
+  else if (g.r == SEA) {
+    vec3 p = uCam + d * t, n = seaNormal(p.xy, t), r = reflect(d, n), c; r.z = abs(r.z) + 1e-3; r = normalize(r);
+    Hit h = trace(p, r); depth = -6e4; // negative: never treat moving water as a still image
+    if (h.t >= 0.) { c = lit(h.v, h.c, lightAt(h.c, h.f)); depth = -t - h.t; } else c = heavens(r, 30.);
+    col = haze(mix(uSky[4], c, .12 + .88 * pow(1. - clamp(dot(-d, n), 0., 1.), 4.)), d, t);
+  } else {
+    ivec3 c; int f; unpackFace(g.r, c, f); vec3 p = uCam + d * t, n = vec3(faceNormal(f)); uint v = texelFetch(uVol, c, 0).r;
+    col = lit(v, c, smoothLight(c, f, p)) * joints(c, f, p, t * uPix / max(-dot(d, n), .15));
+    if (uGloss > 0.) { // polished faces mirror the sky and their neighbours
+      vec3 r = reflect(d, n), m; Hit h = trace(p + n * .002, r);
+      m = h.t >= 0. ? lit(h.v, h.c, lightAt(h.c, h.f)) : r.z > 0. ? heavens(r, 20.) : env(r);
+      col = mix(col, m, fresnel(-dot(d, n), .05) * uGloss * ((v & 1u) == 1u ? 1. : .4));
+    }
+    col = haze(col, d, t);
+  }
+  col += uSunCol * (shaftAt(fp, t) * uShaft * (.004 + .024 * pow(max(1.5184 - 1.44 * dot(d, uSun), .02), -1.5))); // sunlight scattered by the mist
+  o = vec4(min(col, vec3(400)), depth);
+}`;
+
+GLSL.taa = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uCur, uHist; uniform vec2 uRes, uJit, uTan, uShift, uTan0, uShift0;
+uniform vec3 uCam, uRight, uUp, uFwd, uCam0, uRight0, uUp0, uFwd0; uniform float uBlend; uniform int uStill, uReset; out vec4 o;
+vec3 enc(vec3 c) { c /= 1. + max(c.r, max(c.g, c.b)); return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0, -.5)), dot(c, vec3(-.25, .5, -.25))); }
+vec3 dec(vec3 y) { vec3 c = max(vec3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), 0.); return c / max(1. - max(c.r, max(c.g, c.b)), 1e-3); }
+vec2 project(vec3 p, vec3 r, vec3 u, vec3 f, vec2 tn, vec2 sh) { return (vec2(dot(p, r), dot(p, u)) / tn / max(dot(p, f), 1e-4) - sh) * .5 + .5; }
+vec3 history(vec2 uv) { // Catmull-Rom in five taps
+  vec2 p = uv * uRes, c = floor(p - .5) + .5, f = p - c, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w = w1 + w2;
+  vec2 a = (c - 1.) / uRes, b = (c + w2 / w) / uRes, e = (c + 2.) / uRes;
+  vec4 s = vec4(texture(uHist, vec2(b.x, a.y)).rgb, 1.) * w.x * w0.y + vec4(texture(uHist, vec2(a.x, b.y)).rgb, 1.) * w0.x * w.y + vec4(texture(uHist, b).rgb, 1.) * w.x * w.y
+         + vec4(texture(uHist, vec2(e.x, b.y)).rgb, 1.) * w3.x * w.y + vec4(texture(uHist, vec2(b.x, e.y)).rgb, 1.) * w.x * w3.y;
+  return max(s.rgb / s.a, 0.);
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy); vec4 now = texelFetch(uCur, p, 0); o = vec4(now.rgb, 1.); if (uReset == 1) return;
+  vec3 m1 = vec3(0), m2 = vec3(0); float near = abs(now.a);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec4 s = texelFetch(uCur, clamp(p + ivec2(x, y), ivec2(0), ivec2(uRes) - 1), 0); vec3 e = enc(s.rgb); m1 += e; m2 += e * e;
+    if (now.a > 0. && s.a > 0.) near = min(near, s.a);
+  }
+  vec2 q = (gl_FragCoord.xy + uJit) / uRes * 2. - 1. + uShift; vec3 d = normalize(uFwd + uRight * (q.x * uTan.x) + uUp * (q.y * uTan.y)), P = uCam + d * near;
+  vec2 uv = gl_FragCoord.xy / uRes + project(P - uCam0, uRight0, uUp0, uFwd0, uTan0, uShift0) - project(P - uCam, uRight, uUp, uFwd, uTan, uShift);
+  if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return;
+  bool still = uStill == 1 && now.a > 0.; vec3 c = enc(now.rgb), h = enc(still ? texelFetch(uHist, p, 0).rgb : history(uv));
+  if (!still) { m1 /= 9.; vec3 e = h - m1, k = abs(e) / max(sqrt(max(m2 / 9. - m1 * m1, 0.)) * 1.25, 1e-5); h = m1 + e / max(1., max(k.x, max(k.y, k.z))); }
+  o = vec4(dec(mix(h, c, still ? uBlend : .1)), 1.);
+}`;
+
+GLSL.down = `#version 300 es
+precision highp float; uniform sampler2D uTex; uniform vec2 uPx; uniform int uFirst; out vec4 o; vec2 uv;
+vec3 s(float x, float y) { vec3 c = min(texture(uTex, uv + vec2(x, y) * uPx).rgb, vec3(60)); return uFirst == 1 ? c / (1. + max(c.r, max(c.g, c.b)) * .25) : c; }
+void main() {
+  uv = gl_FragCoord.xy * uPx * 2.;
+  o = vec4((s(-1., -1.) + s(1., -1.) + s(-1., 1.) + s(1., 1.) + s(0., 0.)) * .125 + (s(-2., 0.) + s(2., 0.) + s(0., -2.) + s(0., 2.)) * .0625 + (s(-2., -2.) + s(2., -2.) + s(-2., 2.) + s(2., 2.)) * .03125, 1.);
+}`;
+GLSL.up = `#version 300 es
+precision highp float; uniform sampler2D uTex; uniform vec2 uPx, uOut; out vec4 o; vec2 uv;
+vec3 s(float x, float y) { return texture(uTex, uv + vec2(x, y) * uPx).rgb; }
+void main() {
+  uv = gl_FragCoord.xy / uOut;
+  o = vec4((s(-1., -1.) + s(1., -1.) + s(-1., 1.) + s(1., 1.) + 2. * (s(0., -1.) + s(0., 1.) + s(-1., 0.) + s(1., 0.)) + 4. * s(0., 0.)) * .05625, 1.);
+}`;
+
+GLSL.film = `#version 300 es
+precision highp float; precision highp int; uniform sampler2D uTex, uBloom; uniform vec2 uOut; uniform float uExp, uFade; uniform int uFrame; out vec4 o;
+vec3 agx(vec3 v) { // Troy Sobotka's AgX, after Benjamin Wrensch's fit, with a little more punch
+  v = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104) * v;
+  v = clamp((log2(max(v, 1e-10)) + 12.47393) / 16.5, 0., 1.); vec3 a = v * v, b = a * a;
+  v = 15.5 * b * a - 40.14 * b * v + 31.96 * b - 6.868 * a * v + .4298 * a + .1191 * v - .00232;
+  v = pow(max(v, 0.), vec3(1.28)); v = mix(vec3(dot(v, vec3(.2126, .7152, .0722))), v, 1.25);
+  return clamp(mat3(1.19687900512017, -.0528968517574562, -.0529716355144438, -.0980208811401368, 1.15190312990417, -.0980434501171241, -.0990297440797205, -.0989611768448433, 1.15107367264116) * v, 0., 1.);
+}
+float grain(uvec2 p) { p += uint(uFrame) * uvec2(1973, 9277); uint h = p.x * 374761393u + p.y * 668265263u; h = (h ^ (h >> 13u)) * 1274126177u; return float((h ^ (h >> 16u)) >> 8u) / 16777216. - .5; }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uOut, v = uv - .5; vec3 c = texture(uTex, uv).rgb + texture(uBloom, uv).rgb * .05;
+  o = vec4(agx(c * uExp * (1. - .55 * dot(v, v)) * uFade) + grain(uvec2(gl_FragCoord.xy)) * .012, 1.);
+}`;
+</script>
+
+<script>
+'use strict';
+/* ======================================================================
+   3. THE STAGE
+   ====================================================================== */
+const $ = id => document.getElementById(id), view = $('view'), ui = $('ui');
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
+const count = n => n.toLocaleString('en-US'), wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+const A = Automaton();
+
+/* ---- Light: sky, sun, sea, stone and glow. Edit these or add your own ----
+   sky    horizon by the sun, horizon away from it, middle, zenith    skyK, sunK...  brightness
+   rise   how quickly the horizon gives way to the middle and zenith  sunEl, sunR    height in degrees, size
+   stone  colours that a rule's solid states can draw from            fog            distance, mist on the water, mist height
+   shaft  sunlight caught by the mist                                 gloss          how polished the stone is            */
+const LIGHTS = {
+  dusk:     { sky: ['#ff8a48', '#7a68b4', '#4f4a94', '#101f4a'], skyK: [1.05, .36, .28, .26], rise: [9, 8], deep: '#08283a', deepK: .3, sun: '#ffa468', sunK: 3.4, sunEl: 10, sunR: .022, halo: '#ff7a3c', haloK: 1, stone: ['#e2dace', '#3d4a66', '#b0563c', '#8f9cb0', '#e6b482', '#27324a'], glow: '#ffa62e', glowK: 6, fog: [.10, .06, 9], shaft: 1.2, exp: 1.2, wave: .045, cloud: .5 },
+  night:    { sky: ['#5d8fbf', '#234a78', '#17315c', '#060c1e'], skyK: [.3, .2, .18, .3], rise: [8, 6], deep: '#05182a', deepK: .3, sun: '#b4ccff', sunK: .6, sunEl: 26, sunR: .03, disc: 9, halo: '#86aaff', haloK: .16, stone: ['#a9b2c4', '#2e3646', '#5f7696', '#8a6a86', '#c9cfd8', '#1b212c'], glow: '#ffb84d', glowK: 5, fog: [.10, .08, 9], shaft: 1.1, exp: 2.1, wave: .035, stars: 1.4, gloss: .6, cloud: .25 },
+  overcast: { sky: ['#d3dadc', '#c3ccd0', '#b3bec3', '#7f8d94'], skyK: [.84, .78, .72, .6], rise: [4, 3], deep: '#1b2d33', deepK: .5, sun: '#fff2e0', sunK: 1.3, sunEl: 38, sunR: .12, disc: .4, halo: '#ffffff', haloK: .1, stone: ['#d2cdc4', '#4d5356', '#a39a8c', '#2f3436', '#e2ddd2', '#7f878a'], glow: '#ff2a10', glowK: 8, fog: [.3, .38, 7], shaft: .5, exp: 1.05, wave: .03, cloud: .8 },
+  ember:    { sky: ['#ff7a34', '#8a2c34', '#5a1a2c', '#120a18'], skyK: [1, .42, .36, .4], rise: [9, 6], deep: '#1a0810', deepK: .4, sun: '#ffb486', sunK: 3, sunEl: 13, sunR: .07, disc: 3, halo: '#ff5a20', haloK: .8, stone: ['#8d939e', '#23262f', '#c2b7a8', '#4b5566', '#7e4038', '#34404e'], glow: '#6ff5e6', glowK: 5, fog: [.2, .24, 7], shaft: 2.2, exp: 1.25, wave: .035, gloss: .7, fill: 1.4, cloud: .7 },
+  dawn:     { sky: ['#ffc58a', '#b49cf0', '#f59ab0', '#5088dc'], skyK: [1.1, .62, .58, .48], rise: [8, 7], deep: '#1f4a6a', deepK: .4, sun: '#ffc48a', sunK: 3.8, sunEl: 13, sunR: .03, halo: '#ffb070', haloK: .6, stone: ['#f2eae4', '#cf6a64', '#7f9cc6', '#f2cdb0', '#4f659a', '#e8dcea'], glow: '#ffe9a0', glowK: 6, fog: [.14, .12, 8], shaft: .9, exp: 1, wave: .035, cloud: .55 },
+  polar:    { sky: ['#e2f2fb', '#a5d2f0', '#5fa8e0', '#1a55a4'], skyK: [.95, .72, .6, .5], rise: [9, 8], deep: '#06354e', deepK: .5, sun: '#fff0d8', sunK: 4.8, sunEl: 21, sunR: .012, disc: 8, halo: '#ffffff', haloK: .3, stone: ['#f1f5f7', '#1f50a8', '#9fc4dc', '#132c58', '#c9dfe9', '#5f8fc0'], glow: '#ff4f12', glowK: 8, fog: [.07, .04, 9], shaft: .3, exp: .95, wave: .055, gloss: .5, cloud: .3 },
+  storm:    { sky: ['#c8d0a0', '#4c6a66', '#36544f', '#0f1c20'], skyK: [.7, .3, .24, .3], rise: [10, 7], deep: '#081c1e', deepK: .4, sun: '#f4f0bc', sunK: 3, sunEl: 12, sunR: .03, halo: '#e0e6a8', haloK: .5, stone: ['#6db8a2', '#262f2e', '#b98f48', '#8cc8b2', '#1a2020', '#d8a85c'], glow: '#eaff4a', glowK: 6, fog: [.14, .1, 8], shaft: 1.4, exp: 1.3, wave: .08, gloss: .3, cloud: 1 },
+  eclipse:  { sky: ['#c01828', '#3a0818', '#1f0510', '#030104'], skyK: [.5, .24, .2, .4], rise: [9, 7], deep: '#080106', deepK: .5, sun: '#ff4a38', sunK: 1.8, sunEl: 11, sunR: .085, disc: 2.2, halo: '#ff1c2c', haloK: .2, stone: ['#776c74', '#141015', '#7a3540', '#a09398', '#1d181c', '#8a5a58'], glow: '#ffd2a0', glowK: 5, fog: [.12, .1, 8], shaft: 1.4, exp: 1.5, wave: .035, stars: .8, gloss: 1, fill: 3.2, cloud: .4 },
+};
+const lin = h => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+const lum = h => dot(lin(h), [.2126, .7152, .0722]);
+
+// Which stone goes to which state is drawn from the rule's seed; the first two always contrast.
+function stones(list, seed) {
+  const R = A.rng(seed ^ 0x51ed270b), pairs = [];
+  for (const a of list) for (const b of list) if (Math.max(lum(a), lum(b)) + .02 > 2.6 * (Math.min(lum(a), lum(b)) + .02)) pairs.push([a, b]);
+  const two = pairs[R() * pairs.length | 0];
+  const rest = list.filter(c => !two.includes(c)); for (let i = rest.length - 1; i > 0; i--) { const j = R() * (i + 1) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  return [...two, ...rest];
+}
+function moodOf(name, seed, k) {
+  const m = LIGHTS[name], c = (h, b = 1) => lin(h).map(v => v * b), s = stones(m.stone, seed);
+  const from = n => [0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => c(s[(i + 5 + n) % 6]));   // one stone per state, starting from the n-th
+  return {
+    sky: [...m.sky.flatMap((h, i) => c(h, m.skyK[i])), ...c(m.deep, m.deepK)], sun: c(m.sun, m.sunK), halo: c(m.halo, m.haloK), glow: c(m.glow, m.glowK), hot: c(m.glow, 6.5 / m.exp),
+    alb: from(0), core: from(k - 1), rise: m.rise, fog: m.fog,
+    num: [m.sunEl * Math.PI / 180, m.sunR, m.disc || 5, m.shaft, m.exp, m.wave, m.stars || 0, m.gloss || 0, m.fill || 1, m.cloud || 0],
+  };
+}
+const blend = (a, b, t) => Object.fromEntries(Object.keys(b).map(k => [k, b[k].map((v, i) => mix(a[k][i], v, t))]));
+
+/* ---- State ---- */
+const NO_CUT = [[0, 0, 0], [0, 0, 0]];
+const S = {
+  k: 3, N: 128, seed: 0, custom: null, light: 'dusk', wild: true, choosy: true,   // what to build, and how to light it
+  mode: 'idle', rho: 0, heat: 0, trail: .4, unwind: 0, from: 0, next: null, again: false, job: 0, pace: 1, // the walk: rho counts finished shells
+  az: 0, el: .06, zoom: 1, pan: [0, 0], taz: 0, tel: .06, tzoom: 1, spin: true, spinV: 0, phase: 0, touched: -1e9, // camera
+  sunBase: 1.8, sunTo: 1.8, sunOff: 0, side: null, cut: NO_CUT,                       // sun and slice
+  time: 0, frame: 0, still: 0, dirty: 60, fade: 0, awake: 0, rest: 0, last: 0,
+  scale: 1, late: 0, hush: 0, maxN: 192,                                          // resolution, and how well this machine keeps up
+  calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
+};
+let B = null, M = null, from = null, to = null, mixT = 1; // current build; current mood and the two it blends
+
+/* ---- Work that would block the page goes to a worker ---- */
+const work = (A, m) => {
+  const seed = m.T ? m.seed : m.seed ?? A.pick(m.k, m.random, m.tries, m.N);
+  return Object.assign(A.build(m.N, m.k, m.T || A.table(seed, m.k)), { seed });
+};
+const later = (() => { // one job at a time; while it runs, only the newest request waits
+  let w = null, now = null, next = null;
+  const run = job => { now = job; if (w) w.postMessage(job.m); else setTimeout(() => done(work(A, job.m))); };
+  const done = r => { const { ok } = now, n = next; now = next = null; if (n) run(n); ok(r); };
+  try {
+    const src = `${Automaton}\nconst A = Automaton(), work = ${work};\nonmessage = e => { const r = work(A, e.data); postMessage(r, [r.vol.buffer]); };`;
+    w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => done(e.data);
+    w.onerror = e => { e.preventDefault(); w = null; if (now) run(now); };
+  } catch { w = null; }
+  return m => new Promise(ok => { const job = { m, ok }; if (now) next = job; else run(job); });
+})();
+
+/* ---- WebGL plumbing ---- */
+let gl, par, prog = {}, fbo = {}, vol = null, W = 0, H = 0, OW = 0, OH = 0, cam0 = null, reset = true, sunKey = '';
+
+function startGL() {
+  gl = view.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
+  if (!gl) throw new Error('This page draws with WebGL 2, which is switched off or missing here.\nTry a current Chrome, Edge, Firefox or Safari with hardware acceleration on.');
+  if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics chip cannot draw to floating-point textures, which the lighting needs.\nTry another device.');
+  par = gl.getExtension('KHR_parallel_shader_compile');
+  if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 8192) S.maxN = 128;
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.bindVertexArray(gl.createVertexArray());
+  prog = {}; fbo = {}; vol = null; W = H = OW = OH = 0; cam0 = null;
+  for (const n of ['gbuf', 'light', 'sunmap', 'shafts', 'shade', 'taa', 'down', 'up', 'film']) prog[n] = compile(n, GLSL.quad, GLSL[n]);
+  prog.splat = compile('splat', GLSL.splatV, GLSL.splatF);
+}
+function compile(name, vs, fs) {
+  const p = gl.createProgram(); p.name = name;
+  p.parts = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, src]) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; });
+  gl.linkProgram(p); return p;
+}
+async function compiled() {
+  if (par) while (Object.values(prog).some(p => !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR))) await new Promise(r => setTimeout(r, 25));
+  for (const p of Object.values(prog)) {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`The ${p.name} shader did not compile.\n` + p.parts.map(s => gl.getShaderInfoLog(s) || '').join('') + (gl.getProgramInfoLog(p) || ''));
+    // one setter per uniform, so passes can take plain objects
+    p.set = {}; let unit = 0;
+    for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+      const u = gl.getActiveUniform(p, i), l = gl.getUniformLocation(p, u.name), name = u.name.replace('[0]', '');
+      const plain = { [gl.FLOAT]: 'uniform1f', [gl.INT]: 'uniform1i', [gl.FLOAT_VEC2]: 'uniform2fv', [gl.FLOAT_VEC3]: 'uniform3fv', [gl.FLOAT_VEC4]: 'uniform4fv', [gl.INT_VEC2]: 'uniform2iv', [gl.INT_VEC3]: 'uniform3iv', [gl.INT_VEC4]: 'uniform4iv' }[u.type];
+      if (plain) p.set[name] = v => gl[plain](l, v);
+      else { const k = unit++, t = u.type === gl.UNSIGNED_INT_SAMPLER_3D ? gl.TEXTURE_3D : gl.TEXTURE_2D; p.set[name] = v => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(t, v); gl.uniform1i(l, k); }; }
+    }
+  }
+}
+function use(p, ...sets) { gl.useProgram(p); for (const s of sets) for (const k in s) if (p.set[k]) p.set[k](s[k]); }
+function texture(w, h, format, filter = gl.NEAREST) {
+  const t = gl.createTexture(), T = gl.TEXTURE_2D; gl.bindTexture(T, t); gl.texStorage2D(T, 1, format, w, h);
+  gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return Object.assign(t, { w, h });
+}
+function target(...t) {
+  const f = Object.assign(gl.createFramebuffer(), { t, w: t[0].w, h: t[0].h }); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  t.forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0)); gl.drawBuffers(t.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('This graphics driver refused a render target.');
+  return f;
+}
+function free(f) { if (f) { f.t.forEach(t => gl.deleteTexture(t)); gl.deleteFramebuffer(f); } }
+function draw(f, p, ...sets) { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, f ? f.w : OW, f ? f.h : OH); use(p, ...sets); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.max(1, Math.round(view.clientWidth * dpr)), h = Math.max(1, Math.round(view.clientHeight * dpr));
+  const rw = Math.max(32, Math.round(w * S.scale)), rh = Math.max(32, Math.round(h * S.scale));
+  if (w === OW && h === OH && rw === W && rh === H) return;
+  if (w !== OW || h !== OH) { OW = view.width = w; OH = view.height = h; }
+  W = rw; H = rh; const hw = Math.ceil(W / 2), hh = Math.ceil(H / 2);
+  for (const k of ['g', 'light', 'shafts', 'shade', 'a', 'b']) free(fbo[k]); (fbo.bloom || []).forEach(free);
+  fbo.g = target(texture(W, H, gl.RG32UI)); fbo.light = target(texture(hw, hh, gl.RGBA16F), texture(hw, hh, gl.R32UI)); fbo.shafts = target(texture(hw, hh, gl.RG16F));
+  fbo.shade = target(texture(W, H, gl.RGBA16F)); fbo.a = target(texture(W, H, gl.RGBA16F, gl.LINEAR)); fbo.b = target(texture(W, H, gl.RGBA16F, gl.LINEAR));
+  fbo.sunmap ||= target(texture(1024, 1024, gl.R16F)); sunKey = '';
+  fbo.bloom = []; for (let i = 0, a = W, b = H; i < 7 && Math.min(a, b) > 12; i++) { a >>= 1; b >>= 1; fbo.bloom.push(target(texture(a, b, gl.RGBA16F, gl.LINEAR))); }
+  reset = true;
+}
+
+function load(b) {
+  const N = b.N; gl.deleteTexture(vol); vol = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, vol); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R8UI, N, N, N);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, N, N, N, gl.RED_INTEGER, gl.UNSIGNED_BYTE, b.vol);
+  const w = N > 128 ? 8192 : 4096, h = Math.ceil(N ** 3 * 6 / w);
+  if (!fbo.cache || fbo.cache.w !== w || fbo.cache.h !== h) { free(fbo.cache); fbo.cache = target(texture(w, h, gl.RGBA16F), texture(w, h, gl.R16F)); }
+  B = b; relight(true);
+}
+function relight(clear) { if (clear) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.cache); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } S.dirty = 24; sunKey = ''; }
+
+/* ---- Camera: an architectural shift lens, so verticals stay upright ---- */
+function camera() {
+  const N = B.N, h = N / 2, asp = OW / OH, tall = smooth(1.1, .5, asp), lens = Math.min(1, S.zoom / .3), tanY = .306 * (1 + .5 * tall) * lens, tan = [tanY * asp, tanY];
+  const r = clamp((S.rho + 1.5) / h, 0, 1), size = clamp(Math.hypot(...B.hi.map((v, i) => v - B.lo[i])) / (N * 1.732), .6, 1), sea = seaLevel();
+  const tgt = B.lo.map((v, i) => mix(h + (i === 1 ? -.5 : .5), (v + B.hi[i]) / 2, smooth(.02, 1, r)));   // from the first voxel to the middle of the whole
+  const dist = N * mix(.95, .8, tall) * size / Math.min(tan[1], tan[0] * 1.02) * lens * mix(.012, 1, r) * Math.max(S.zoom, .3);
+  let el = clamp(S.el + .045 * (1 - Math.cos(S.phase)) + .3 * (1 - smooth(0, .95, r)), -.3, 1.5); el = Math.max(el, Math.asin(clamp((sea + N * .05 - tgt[2]) / dist, -1, 1)));
+  const pos = [tgt[0] + dist * Math.cos(el) * Math.cos(S.az), tgt[1] + dist * Math.cos(el) * Math.sin(S.az), tgt[2] + dist * Math.sin(el)];
+  const pitch = -el * mix(.35, 1, smooth(.2, .9, el)), fwd = [-Math.cos(S.az) * Math.cos(pitch), -Math.sin(S.az) * Math.cos(pitch), Math.sin(pitch)], right = norm(cross(fwd, [0, 0, 1])), up = cross(right, fwd);
+  const v = tgt.map((t, i) => t - pos[i]), y = dot(v, up) / dot(v, fwd) / tan[1];
+  return { uCam: pos, uRight: right, uUp: up, uFwd: fwd, uTan: tan, uShift: [-S.pan[0], y - mix(.1, .3, tall) - S.pan[1]], uFar: dist };
+}
+const seaLevel = () => B.lo[2] - B.N * .07;
+const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = i / b | 0; } return r; };
+
+/* ---- One frame ---- */
+function render() {
+  resize(); S.frame++;
+  const N = B.N, h = N / 2, unfinished = S.rho < h, rho = Math.min(S.rho, h), j = unfinished ? Math.floor(rho) + 1 : h;
+  const step = 8 * (j - 1) ** 3 + Math.floor((rho - j + 1) * (24 * j * (j - 1) + 8)) + 1;
+  const [sunEl, sunR, disc, shaft, exp, wave, stars, gloss, fill, cloud] = M.num, az = S.sunBase + S.sunOff * Math.PI / 180;
+  const sun = [Math.cos(az) * Math.cos(sunEl), Math.sin(az) * Math.cos(sunEl), Math.sin(sunEl)], sunX = norm(cross(sun, [0, 0, 1]));
+  const C = camera(), key = [...sun, step, ...S.cut.flat()].join(), changed = key !== sunKey;
+  const moving = unfinished || S.dirty > 0 || S.heat > .01 || changed;          // is the light still changing?
+  const moved = !cam0 || ['uCam', 'uFwd', 'uTan', 'uShift'].some(k => C[k].some((v, i) => Math.abs(v - cam0[k][i]) > 1e-6));
+  S.still = moved || moving ? 0 : S.still + 1; if (changed) S.dirty = Math.max(S.dirty, 24); else if (S.dirty > 0) S.dirty--;
+  const U = {
+    ...C, uVol: vol, uLight: fbo.cache.t[0], uLightGlow: fbo.cache.t[1], uGbuf: fbo.g.t[0], uSunMap: fbo.sunmap.t[0], uShafts: fbo.shafts.t[0],
+    uGrid: [N, h, j, unfinished ? 1 : 0], uStep: step, uAtlasW: fbo.cache.w, uFrame: S.frame, uSteps: 3 * N, uLo: B.lo.map(v => Math.max(v, h - j)), uHi: B.hi.map(v => Math.min(v, h + j)), uCutLo: S.cut[0], uCutHi: S.cut[1],
+    uRes: [W, H], uJit: [halton(S.frame % 64 + 1, 2) - .5, halton(S.frame % 64 + 1, 3) - .5], uPick: [S.frame & 1, S.frame >> 1 & 1], uPix: 2 * C.uTan[1] / H, uTime: S.time, uSeaZ: seaLevel(), uWave: wave,
+    uSun: sun, uSunX: sunX, uSunY: cross(sun, sunX), uSunR: sunR, uSunCol: M.sun, uMapR: N * .9, uMapN: fbo.sunmap.w, uSky: M.sky, uRise: M.rise, uHalo: M.halo, uAlb: M.alb, uCore: M.core, uCloud: cloud, uGlow: M.glow, uHot: M.hot, uFog: M.fog,
+    uHeat: [rho, 1 / S.trail, S.heat, S.calm ? -1 : S.time * .2 + 8], uFill: fill, uStars: stars, uShaft: shaft, uGloss: gloss, uDisc: disc, uCap: moving ? 1e9 : 8,
+  };
+  draw(fbo.g, prog.gbuf, U);
+  draw(fbo.light, prog.light, U);
+
+  // Scatter the light samples into the cache: a running average while things change, a growing sum once they settle.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.cache); gl.viewport(0, 0, fbo.cache.w, fbo.cache.h);
+  use(prog.splat, { uSample: fbo.light.t[0], uFace: fbo.light.t[1], uAtlasW: fbo.cache.w, uAtlas: [fbo.cache.w, fbo.cache.h], uCols: fbo.light.w, uWeight: moving ? 1 : 1 / 64 });
+  gl.enable(gl.BLEND);
+  if (moving) { gl.blendColor(0, 0, 0, 1 / 48); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } else gl.blendFunc(gl.ONE, gl.ONE);
+  gl.drawArrays(gl.POINTS, 0, fbo.light.w * fbo.light.h); gl.disable(gl.BLEND);
+
+  if (changed) { draw(fbo.sunmap, prog.sunmap, U); sunKey = key; }
+  draw(fbo.shafts, prog.shafts, U);
+  draw(fbo.shade, prog.shade, U);
+  const P = cam0 || C;
+  draw(fbo.b, prog.taa, U, { uCur: fbo.shade.t[0], uHist: fbo.a.t[0], uCam0: P.uCam, uRight0: P.uRight, uUp0: P.uUp, uFwd0: P.uFwd, uTan0: P.uTan, uShift0: P.uShift, uReset: reset ? 1 : 0, uStill: S.still > 1 ? 1 : 0, uBlend: 1 / Math.min(S.still + 6, 96) });
+  [fbo.a, fbo.b] = [fbo.b, fbo.a]; cam0 = C; reset = false;
+
+  let src = fbo.a; fbo.bloom.forEach((f, i) => { draw(f, prog.down, { uTex: src.t[0], uPx: [1 / src.w, 1 / src.h], uFirst: i ? 0 : 1 }); src = f; });
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  for (let i = fbo.bloom.length - 1; i > 0; i--) { const a = fbo.bloom[i], b = fbo.bloom[i - 1]; draw(b, prog.up, { uTex: a.t[0], uPx: [1 / a.w, 1 / a.h], uOut: [b.w, b.h] }); }
+  gl.disable(gl.BLEND);
+  draw(null, prog.film, { uTex: fbo.a.t[0], uBloom: fbo.bloom[0].t[0], uOut: [OW, OH], uExp: exp, uFade: S.fade, uFrame: S.frame });
+}
+
+/* ---- Time ---- */
+function advance(dt, now) {
+  const h = B.N / 2, top = h / 6.5;
+  if (!S.calm) S.time = (S.time + dt) % 7200;
+  S.fade = Math.min(1, S.fade + dt / 1.2);
+  if (S.mode === 'unwind') {                       // run the walk backwards, down to the seed that every rule shares
+    S.unwind = Math.min(1, S.unwind + dt / .6); S.rho = S.from * (1 - S.unwind) ** 2; S.heat = .3; S.trail = 2;
+    if (S.unwind === 1 && S.next) { const n = S.next; S.next = null; stage(n); }
+    else if (S.unwind === 1 && S.again) { S.again = false; S.mode = 'grow'; }
+  } else if (S.mode === 'grow') {                  // slow first steps, a rush in the middle, a slow last shell
+    const v = Math.min(.9 * Math.exp(S.rho * .16), top, Math.max(.9, top * (h - S.rho) / 7)) * S.pace;
+    S.rho = Math.min(h, S.rho + v * dt);
+    // Fresh voxels are hot. At walking pace that is a thin band; at speed it would flicker, so it melts into an even warmth.
+    S.trail = mix(.13, 4, smooth(1.2, 4, v)); S.heat = mix(1, .01, smooth(.9, 2.6, v));
+    if (S.rho >= h) S.mode = 'idle';
+  } else S.heat *= Math.exp(-dt / .45);
+  if (mixT < 1) { mixT = Math.min(1, mixT + dt / 1.5); M = blend(from, to, smooth(0, 1, mixT)); S.dirty = 24; }
+
+  const auto = S.spin && !S.calm && now - S.touched > 3500 ? .055 : 0, k = 1 - Math.exp(-dt * 9);
+  S.spinV += (auto - S.spinV) * (1 - Math.exp(-dt * 1.4)); S.taz += S.spinV * dt; S.phase += S.spinV * dt * 1.7;
+  if (S.sunBase !== S.sunTo) { const d = S.sunTo - S.sunBase; S.sunBase = Math.abs(d) < 1e-3 ? S.sunTo : S.sunBase + d * (1 - Math.exp(-dt * 1.8)); }
+  S.az += (S.taz - S.az) * k; S.el += (S.tel - S.el) * k; S.zoom += (S.tzoom - S.zoom) * k;
+}
+function tick(now) {
+  requestAnimationFrame(tick); if (!B || S.lost || S.hold) return;
+  const raw = now - S.last, dt = clamp(raw / 1000, 0, .05); S.last = now;
+  if (S.hush > 0) S.hush--;
+  else if (S.scale < .95 && S.frame % 900 === 0) tune();                           // is there room again for more pixels?
+  else if (raw < 400 && (S.late = Math.max(0, S.late + (raw > 24 ? 1 : -1))) > 40) tune();
+  advance(dt, now);
+  if (!S.calm || S.mode !== 'idle' || S.rest++ < 600) render();                    // with reduced motion, a settled picture can rest
+  if (S.frame % 5 === 0) sync(now);
+}
+
+// Time two finished frames, and pick the resolution this machine can hold. If the frames are quick but still
+// come late, the display itself is slow (a battery saver, say), and fewer pixels would not help.
+function measure() {
+  const px = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  render(); wait(); const t = performance.now(); render(); render(); wait(); return Math.max(.2, (performance.now() - t) / 2);
+}
+function tune() {
+  const ms = measure(), s = S.scale * Math.sqrt(8 / ms); S.late = 0; S.hush = 600;
+  if (ms > 11 || ms < 6 && S.scale < 1) { S.scale = clamp(s, .35, 1); S.hush = 90; }
+}
+function calibrate() { // before the first frame is shown, on the finished structure
+  const dpr = Math.min(devicePixelRatio || 1, 2), rho = S.rho;
+  S.scale = Math.min(1, Math.sqrt(2.1e6 / (view.clientWidth * view.clientHeight * dpr * dpr))); S.rho = 1e9; render();
+  S.scale = clamp(S.scale * Math.sqrt(8 / measure()), .35, 1); S.rho = rho; reset = true; relight(true);
+}
+
+/* ---- Building ---- */
+const codeOf = () => `${S.k}c-${S.seed.toString(36)}`;
+function parse(text) { // "3c-g6", "3c-g6-dusk-128", or a whole table "3c0120..."
+  text = text.trim().toLowerCase().replace(/^#/, '');
+  const table = /^([2-7])c([0-6]{8,})$/.exec(text);
+  if (table) { const k = +table[1], n = k ** 6, d = table[2]; if ([...d].some(c => +c >= k)) return null; return { k, custom: Uint8Array.from({ length: n }, (_, i) => +d[i % d.length]) }; }
+  const m = /^([2-7])c-([0-9a-z]{1,7})(?:-([a-z]+))?(?:-(\d+))?$/.exec(text); if (!m || parseInt(m[2], 36) > 0xffffffff) return null;
+  return { k: +m[1], seed: parseInt(m[2], 36), ...(LIGHTS[m[3]] ? { light: m[3] } : {}), ...(SIDES.includes(+m[4]) ? { N: +m[4] } : {}) };
+}
+const SIDES = [64, 96, 128, 160, 192];
+
+async function regenerate({ seed, custom = null, light, az, sun, k = S.k, N = S.N } = {}) {
+  N = Math.min(N, S.maxN); const job = ++S.job, random = Math.random() * 2 ** 32 >>> 0;
+  ({ az, sun } = { az, sun, ...FIRST.find(f => f.k === k && f.seed === seed) });   // the openings keep their best view
+  S.unwind = 0; S.from = Math.min(S.rho, B ? B.N / 2 : 0); S.next = null; S.again = false; if (B && !S.calm) S.mode = 'unwind';
+  $('regen').setAttribute('aria-busy', 'true');
+  const b = await later({ k, N, seed, T: custom, random, tries: S.choosy ? 150 : 1 });
+  if (job !== S.job) return;
+  if (!light) { const all = Object.keys(LIGHTS).filter(l => l !== S.light); light = S.wild ? all[random % all.length] : S.light; }
+  S.next = Object.assign(b, { custom, light, sun, az: az ?? b.az });
+  if (!B || S.calm) { const n = S.next; S.next = null; stage(n); }
+}
+function stage(b) { // put a finished build on stage and start its walk
+  const first = !B, R = A.rng(b.seed ^ b.k);
+  Object.assign(S, { k: b.k, N: b.N, seed: b.seed || 0, custom: b.custom, side: null, cut: NO_CUT, sunOff: 0 });
+  load(b); lightUp(b.light, first);
+  // Look for the best corner. The first voxel is a cube, so a quarter turn of camera and sun together cannot be seen;
+  // only the rest of the way is travelled, while the sun glides to its new place.
+  const goal = b.az - .8, quarter = Math.round((goal - S.az) / (Math.PI / 2)) * Math.PI / 2, off = b.sun ?? (R() < .5 ? -1 : 1) * (.6 + 1.2 * R());
+  S.az = first || S.calm ? goal : S.az + quarter; S.taz = goal; S.sunTo = b.az + off; S.phase = 0;
+  S.sunBase = first || S.calm ? S.sunTo : S.sunTo + wrap(S.sunBase + quarter - S.sunTo); S.tel = .05; S.tzoom = 1; S.pan = [0, 0]; S.touched = -1e9;
+  if (first) calibrate();
+  if (S.calm) { S.rho = b.N / 2; S.heat = 0; S.mode = 'idle'; S.taz = S.az = b.az; } else { S.rho = 0; S.mode = 'grow'; S.pace = first ? 1 : 1.6; }
+  $('regen').removeAttribute('aria-busy'); describe();
+}
+function lightUp(name, now) {
+  S.light = name; from = M; to = moodOf(name, S.seed, S.k); if (now || !M || S.calm) { M = to; mixT = 1; relight(); } else mixT = 0;
+  const s = document.documentElement.style; s.setProperty('--glow', LIGHTS[name].glow); s.setProperty('--deep', LIGHTS[name].deep); link();
+}
+function link() { // keep the address in step; whole tables are too long for that
+  const h = S.custom ? '#' : `#${ruleCode()}`;
+  if ((location.hash || '#') !== h) try { location.replace(location.href.split('#')[0] + h); } catch { /* not allowed here */ }
+}
+</script>
+
+<script>
+'use strict';
+/* ======================================================================
+   4. THE CONTROLS
+   ====================================================================== */
+const walk = $('walk'), code = $('code'), panel = $('panel'), hovers = matchMedia('(hover: hover)').matches;
+
+// Openings worth seeing first. Every other rule is found by chance.
+const FIRST = [
+  { ...parse('3c-g6-dusk'), az: .6, sun: .7 },
+  ...['2c-hzi9jg-night', '2c-18nz7mj-dusk', '5c-2861wt-dawn', '3c-1ev57b7-polar', '2c-kfti9t-overcast', '3c-8rwbls-storm'].map(parse),
+];
+
+/* ---- Fill in the choices ---- */
+const css = (h, k) => `rgb(${lin(h).map(v => Math.round(255 * Math.min(1, v * k * 1.15) ** (1 / 2.2)))})`;
+const swatch = m => `background: linear-gradient(${css(m.sky[3], m.skyK[3] * m.exp)}, ${css(m.sky[2], m.skyK[2] * m.exp)} 40%, ${css(m.sky[0], m.skyK[0] * m.exp)} 72%, ${css(m.deep, m.deepK * m.exp + .2)} 72%); --c: ${m.glow}`;
+const radios = (box, name, list) => { $(box).innerHTML = list.map(([v, html]) => `<label><input type="radio" name="${name}" id="${name}-${v}" value="${v}">${html}</label>`).join(''); };
+const slices = Object.values(LIGHTS).map((m, i, a) => `${css(m.sky[0], m.skyK[0] * m.exp)} ${i / a.length * 100}% ${(i + 1) / a.length * 100}%`);
+radios('lights', 'light', [...Object.entries(LIGHTS).map(([name, m]) => [name, `<i style="${swatch(m)}"></i>${name[0].toUpperCase() + name.slice(1)}`]), ['any', `<i class="any" style="background: linear-gradient(90deg, ${slices})"></i>Surprise me`]]);
+radios('colours', 'colours', [2, 3, 4, 5, 6, 7].map(k => [k, `<span>${k}</span>`]));
+radios('sides', 'side', SIDES.map(n => [n, `<span>${n}</span>`]));
+
+/* ---- Keep the controls in step with the stage ---- */
+const paint = el => el.style.setProperty('--p', `${(el.value - el.min) / (el.max - el.min) * 100}%`);
+const check = (name, v) => { for (const r of document.getElementsByName(name)) r.checked = r.value === String(v); };
+const digits = () => `${S.k}c${(S.custom || A.table(S.seed, S.k)).join('')}`;
+const ruleCode = () => S.custom ? digits() : `${codeOf()}-${S.light}-${S.N}`;
+
+function describe() {
+  $('caption').textContent = `A walker winds outward over ${S.N / 2} nested cubes and writes each voxel once. A random rule looks at the six voxels touching it and picks a colour, or leaves air. The rarest picks glow.`;
+  check('light', S.wild ? 'any' : S.light); check('colours', S.k); check('side', S.N);
+  if (document.activeElement !== code) code.value = ruleCode();
+  if ($('table').open) $('digits').textContent = digits();
+  $('slice').value = $('sun').value = 0; paint($('slice'));
+}
+function sync(now) {
+  const h = B.N / 2, rho = clamp(S.rho, 0, h), j = Math.floor(rho);
+  walk.value = rho / h * 1000; paint(walk);
+  $('count').textContent = `${count(Math.round(8 * j ** 3 + (rho - j) * (24 * j * (j + 1) + 8)))} voxels`; walk.setAttribute('aria-valuetext', $('count').textContent);
+  const busy = S.mode !== 'idle' || !panel.hidden || hovers && ui.matches(':hover') || document.activeElement !== document.body && ui.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
+  if (busy) S.awake = Math.max(S.awake, now + 3500);
+  document.body.classList.toggle('idle', now > S.awake);
+}
+function wake() { S.awake = performance.now() + 4500; S.rest = 0; document.body.classList.remove('idle'); }
+for (const e of ['pointermove', 'pointerdown', 'keydown', 'focusin', 'resize', 'hashchange']) addEventListener(e, wake, { passive: true });
+
+/* ---- The bar ---- */
+$('regen').onclick = () => regenerate();
+walk.oninput = () => { if (S.mode === 'unwind') return; S.mode = 'idle'; S.rho = walk.value / 1000 * B.N / 2; S.heat = 1; S.trail = .8; paint(walk); };
+$('sun').oninput = e => { S.sunOff = +e.target.value; };
+$('slice').oninput = e => { // shave the structure away from the side that faces you
+  const t = e.target.value / 100; paint(e.target); if (!t) { S.side = null; S.cut = NO_CUT; return; }
+  if (S.side === null) { const x = Math.cos(S.az), y = Math.sin(S.az); S.side = Math.abs(x) > Math.abs(y) ? (x > 0 ? 1 : 0) : y > 0 ? 3 : 2; }
+  const a = S.side >> 1, lo = [...B.lo], hi = [...B.hi], depth = Math.round((hi[a] - lo[a] - 1) * t);
+  if (S.side & 1) lo[a] = hi[a] - depth; else hi[a] = lo[a] + depth;
+  S.cut = [lo, hi];
+};
+
+/* ---- The settings ---- */
+const show = on => { panel.hidden = !on; $('more').setAttribute('aria-expanded', on); };
+$('more').onclick = () => show(panel.hidden);
+$('close').onclick = () => { show(false); $('more').focus({ focusVisible: false }); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) $('close').click(); });
+$('lights').onchange = e => {
+  S.wild = e.target.value === 'any'; const others = Object.keys(LIGHTS).filter(l => l !== S.light);
+  lightUp(S.wild ? others[Math.random() * others.length | 0] : e.target.value); code.value = ruleCode();
+};
+$('colours').onchange = e => regenerate({ k: +e.target.value });
+$('sides').onchange = e => regenerate({ N: +e.target.value, k: S.k, seed: S.seed, custom: S.custom, light: S.light });
+code.oninput = () => code.setCustomValidity('');
+code.onchange = () => {
+  const r = parse(code.value); if (r) return regenerate(r);
+  code.setCustomValidity('A rule code looks like 3c-g6. You can also paste a whole table, such as 2c followed by 64 digits.'); code.reportValidity();
+};
+const say = (el, text) => { el.dataset.label ??= el.textContent; el.textContent = text; clearTimeout(el.timer); el.timer = setTimeout(() => { el.textContent = el.dataset.label; }, 2400); };
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(code.value); say($('copy'), 'Copied'); } catch { code.select(); say($('copy'), 'Selected'); }
+};
+$('table').ontoggle = () => { if ($('table').open) $('digits').textContent = digits(); };
+$('spin').onchange = e => { S.spin = e.target.checked; };
+$('choosy').onchange = e => { S.choosy = e.target.checked; };
+$('replay').onclick = () => { S.from = Math.min(S.rho, B.N / 2); S.unwind = 0; S.next = null; S.job++; S.again = true; S.mode = 'unwind'; $('regen').removeAttribute('aria-busy'); };
+$('full').hidden = !document.fullscreenEnabled;
+$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { });
+document.onfullscreenchange = () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; };
+
+$('save').onclick = () => {
+  render(); // the pixels only last until this task ends
+  view.toBlob(data => {
+    if (!data) return say($('save'), 'Could not save');
+    const a = document.createElement('a'), url = URL.createObjectURL(data);
+    a.href = url; a.download = `spiral-automaton-${S.custom ? `${S.k}c-custom` : ruleCode()}.png`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2e4); say($('save'), 'Saved');
+  }, 'image/png');
+};
+
+/* ---- Orbit, zoom and pan ---- */
+const fingers = new Map(); let spread = 0, middle = [0, 0];
+const zoomBy = f => { S.tzoom = clamp(S.tzoom * f, .05, 1.7); S.touched = performance.now(); };
+const orbit = (x, y) => { S.taz += x; S.tel = clamp(S.tel + y, -.12, 1.45); S.touched = performance.now(); };
+const panBy = (x, y) => { S.pan = [clamp(S.pan[0] + x, -1.3, 1.3), clamp(S.pan[1] + y, -1.3, 1.3)]; S.touched = performance.now(); };
+view.onpointerdown = e => { view.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); spread = 0; view.classList.add('drag'); };
+view.onpointerup = view.onpointercancel = e => { fingers.delete(e.pointerId); spread = 0; if (!fingers.size) view.classList.remove('drag'); };
+view.onpointermove = e => {
+  const p = fingers.get(e.pointerId); if (!p) return;
+  const dx = (e.clientX - p[0]) / view.clientHeight, dy = (e.clientY - p[1]) / view.clientHeight, aspect = view.clientHeight / view.clientWidth;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 2) {
+    const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (spread) { zoomBy(spread / Math.max(d, 1)); panBy((m[0] - middle[0]) / view.clientWidth * 2, (middle[1] - m[1]) / view.clientHeight * 2); }
+    spread = d; middle = m;
+  } else if (e.buttons & 2 || e.shiftKey) panBy(dx * aspect * 2, -dy * 2);
+  else { const k = 3 * clamp(S.zoom, .15, 1); orbit(-dx * k, dy * k * .8); }
+};
+view.oncontextmenu = e => e.preventDefault();
+view.ondblclick = () => { S.tzoom = 1; S.pan = [0, 0]; };
+view.addEventListener('wheel', e => { e.preventDefault(); wake(); zoomBy(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1) * (e.ctrlKey ? 6 : 1), -300, 300) * .0012)); }, { passive: false });
+view.onkeydown = e => {
+  const act = { ArrowLeft: () => orbit(-.14, 0), ArrowRight: () => orbit(.14, 0), ArrowUp: () => orbit(0, .08), ArrowDown: () => orbit(0, -.08), '+': () => zoomBy(.88), '=': () => zoomBy(.88), '-': () => zoomBy(1.14), '0': () => { S.tzoom = 1; S.pan = [0, 0]; } }[e.key];
+  if (act && !e.ctrlKey && !e.metaKey) { e.preventDefault(); act(); }
+};
+
+/* ---- Start ---- */
+const fail = text => { $('msg').textContent = text; $('msg').classList.remove('gone'); ui.hidden = true; };
+view.addEventListener('webglcontextlost', e => { e.preventDefault(); S.lost = true; });
+view.addEventListener('webglcontextrestored', async () => {
+  try {
+    startGL(); await compiled(); resize(); let b = B;
+    if (b.N > 128) { Object.assign(b = work(A, { k: S.k, N: 96, seed: S.seed, T: S.custom || A.table(S.seed, S.k) }), { light: S.light }); S.N = S.maxN = 96; } // that size was probably too much
+    load(b); describe(); S.lost = false;
+  } catch (e) { fail(e.message); }
+});
+addEventListener('hashchange', () => { const r = parse(location.hash); if (r && location.hash !== `#${ruleCode()}`) regenerate(r); });
+
+// The address can carry what the flat version's could: ?sidelength=128&colors=3&rule=3c0120...&verbose=true
+// or just a rule code after a hash, such as #3c-g6-dusk-128.
+async function start() {
+  const q = new URLSearchParams(location.search), side = parseInt(q.get('sidelength')), k = parseInt(q.get('colors'));
+  const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 700;
+  S.N = side ? clamp(Math.round(side / 2) * 2, 16, 192) : phone ? 96 : 128; if (k) S.k = clamp(k, 2, 7);
+  try {
+    startGL(); for (const r of document.getElementsByName('side')) r.disabled = r.value > S.maxN;
+    await compiled(); S.last = performance.now();
+    await regenerate(parse(q.get('rule') || '') || parse(location.hash) || (k ? {} : FIRST[Math.random() * FIRST.length | 0]));
+    if (q.get('verbose') === 'true') { show(true); $('table').open = true; }
+    requestAnimationFrame(t => { S.last = t; tick(t); $('msg').classList.add('gone'); wake(); });
+  } catch (e) { fail(e.message); }
+}
+// Handy in the console, for example: app.regenerate({ k: 3, seed: 582, light: 'night' })
+window.app = { S, A, GLSL, LIGHTS, render, advance, regenerate, relight, lightUp, compile, draw, get B() { return B; }, get gl() { return gl; } };
+start();
+</script>
+</body>
+</html>
